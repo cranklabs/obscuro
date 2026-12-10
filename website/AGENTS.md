@@ -10,13 +10,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # website/
 
-Next.js 16.2.4 + React 19.2.4 + fumadocs 16.8.5 docs site. Statically exported to GitHub Pages. **Versioned independently from the Go CLI** — `.github/workflows/release.yml` excludes `website/**` from CLI version bumps.
+Next.js 16.5.1 + React 19.2.4 + fumadocs 16.8.5 docs site. Statically exported to GitHub Pages. **Versioned independently from the Go CLI** — `.github/workflows/release.yml` excludes `website/**` from CLI version bumps.
 
 ## Stack pins (do not casually upgrade)
 
 | Pkg                      | Version | Why pinned                                                                          |
 | ------------------------ | ------- | ----------------------------------------------------------------------------------- |
-| `next`                   | 16.2.4  | App Router; APIs differ from older training data (see banner above)                 |
+| `next`                   | 16.5.1  | App Router; APIs differ from older training data (see banner above)                 |
 | `react` / `react-dom`    | 19.2.4  | RC features used in `_components/`                                                  |
 | `fumadocs-{core,mdx,ui}` | 16.8.5  | Docs framework — version triplet must match                                         |
 | `tailwindcss`            | 4.x     | New `@tailwindcss/postcss` pipeline; **no `tailwind.config.js`** — config is in CSS |
