@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react"
 
+import { cn } from "@/lib/utils"
+
 import { Noise } from "./noise"
 
 import "./waves.css"
@@ -260,7 +262,7 @@ const Waves = ({
   return (
     <div
       ref={containerRef}
-      className={"waves " + className}
+      className={cn("waves", className)}
       style={{
         position: "absolute",
         top: 0,

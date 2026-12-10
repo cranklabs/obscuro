@@ -1,7 +1,6 @@
 import nextVitals from "eslint-config-next/core-web-vitals"
 import nextTs from "eslint-config-next/typescript"
 import betterTailwindcss from "eslint-plugin-better-tailwindcss"
-import reactCompiler from "eslint-plugin-react-compiler"
 import { defineConfig, globalIgnores } from "eslint/config"
 
 const eslintConfig = defineConfig([
@@ -42,14 +41,6 @@ const eslintConfig = defineConfig([
       // Disable class ordering — prettier-plugin-tailwindcss handles this and
       // conflicts with the eslint plugin's ordering.
       "better-tailwindcss/enforce-consistent-class-order": "off",
-    },
-  },
-
-  // React Compiler — catches unnecessary useEffect and other patterns
-  {
-    plugins: { "react-compiler": reactCompiler },
-    rules: {
-      "react-compiler/react-compiler": "error",
     },
   },
 
