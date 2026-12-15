@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/cranklabs/obscuro/compare/v1.14.0...v1.15.0) (2026-12-15)
+
+
+### Features
+
+* **migrate:** add obscuro migrate command to upgrade legacy v1 vaults to v2 AAD ([#30](https://github.com/cranklabs/obscuro/issues/30)) ([644eb04](https://github.com/cranklabs/obscuro/commit/644eb04dbb974a177027b9adc9fe625e3b0a243c))
+
 ## [1.14.0](https://github.com/cranklabs/obscuro/compare/v1.13.1...v1.14.0) (2026-12-15)
 
 
