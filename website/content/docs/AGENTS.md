@@ -11,9 +11,11 @@ docs/
 ├── installation.mdx
 ├── agents.mdx               # Agent guide; also served raw at /agents.md — keep it plain Markdown (no JSX)
 ├── configuration.mdx
+├── namespaces.mdx
 ├── security.mdx
 ├── storage.mdx
-├── commands/                # One MDX per CLI verb (init, set, get, list, remove, edit, inject, auth, upgrade, version)
+├── troubleshooting.mdx
+├── commands/                # One MDX per CLI verb (init, set, get, list, remove, edit, import, inject, run, namespace, auth, upgrade, version)
 │   └── meta.json            # Sidebar order for this section
 └── guides/                  # docker-compose, helm-integration, kubernetes
     └── meta.json

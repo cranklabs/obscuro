@@ -23,33 +23,45 @@ Everything is locked down by default:
 
 ```json
 {
-  "salt": "<base64-encoded-32-byte-salt>",
-  "verify": "<base64(nonce || ciphertext)>"
+  "salt": "<base64-encoded-16-byte-salt>",
+  "verification_token": "v2:<base64(nonce || ciphertext || tag)>",
+  "schema_version": 2,
+  "password_backend": "keychain"
 }
 ```
 
-- `salt` — random bytes for Argon2id key derivation
-- `verify` — encrypted `"obscuro-verify"` string used to check your password
+- `salt` — base64-encoded 16-byte random salt for Argon2id key derivation
+- `verification_token` — encrypted `"obscuro-verify"` token used to verify the master password before touching any secrets. New vaults write the `"v2:"` AAD-bound format using domain `"obscuro:v2:verify"`; legacy unprefixed v1 tokens continue to verify seamlessly.
+- `schema_version` — config schema version (`2` when written by `obscuro auth store` or `obscuro auth clear`; omitted / `0` on pre-v2 vaults or freshly initialized vaults before a backend is configured). Writing `"v2:"` secret ciphertexts does **not** change `schema_version`.
+- `password_backend` — configured password storage backend: `"keychain"`, `"file"`, `"none"`, or omitted (`""`, treated as `"none"`). See [Configuration](/docs/configuration).
 
 ## secrets.json
 
 ```json
 {
-  "DB_PASSWORD": "<base64(nonce || ciphertext)>",
-  "API_KEY": "<base64(nonce || ciphertext)>"
+  "API_KEY": "v2:<base64(nonce || ciphertext || tag)>",
+  "DB_PASSWORD": "v2:<base64(nonce || ciphertext || tag)>"
 }
 ```
 
-A flat key-value map. Each value is `base64(12-byte-nonce || AES-256-GCM-ciphertext)`.
+A flat key-value map sorted by key name.
 
-This file holds the `default` namespace, including secrets created before
-namespace support. Named namespaces use separate files at
-`.obscuro/namespaces/<name>.json` with the same flat-map format. They share the
-salt, verification token, and master password from `.obscuro/config.json`.
-No migration of existing files is needed. See [Namespaces](/docs/namespaces).
+### Ciphertext Formats
+
+- **v2 (current):** `"v2:<base64(12-byte-nonce || AES-256-GCM-ciphertext || 16-byte-tag)>"`. Authenticated with canonical length-prefixed GCM Additional Authenticated Data (AAD) binding both the namespace and secret key name:
+
+  ```text
+  "obscuro:v2:secret:" || uint64_be(len(namespace)) || namespace || uint64_be(len(key)) || key
+  ```
+
+- **v1 (legacy):** unprefixed `<base64(12-byte-nonce || AES-256-GCM-ciphertext || 16-byte-tag)>` with empty (`nil`) AAD.
+
+Existing v1 ciphertexts continue to decrypt seamlessly on read. Whenever a key is written or updated (`set`, `edit`, `import`), Obscuro automatically writes it in `"v2:"` format without modifying `config.json`'s `schema_version` (`2`) or requiring a bulk vault migration.
+
+### Namespaces
+
+`.obscuro/secrets.json` holds the `default` namespace, including secrets created before namespace support. Named namespaces use separate files at `.obscuro/namespaces/<name>.json` with the same flat-map format. All namespaces share the salt, verification token, and master password from `.obscuro/config.json`. See [Namespaces](/docs/namespaces).
 
 ## Git
 
-The config and all namespace files are safe to commit with a strong master
-password. Secret values are encrypted, but secret names and namespace names are
-public metadata.
+The config and all namespace files are safe to commit with a strong master password. Secret values are encrypted, but secret names and namespace names are public metadata.

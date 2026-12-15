@@ -1,21 +1,24 @@
 ---
 title: obscuro auth
-description: Manage OS keychain password storage
+description: Manage stored master password across OS keychain and managed password-file backends
 ---
 
 ## Prerequisites
 
-`obscuro auth` uses your OS keychain via the [Secret Service API](https://specifications.freedesktop.org/secret-service-spec/latest/) on Linux, Keychain on macOS, and Credential Manager on Windows.
+`obscuro auth` supports two password storage backends so you don't have to re-enter your master password on every command:
+
+- **OS keychain** (`keychain`) — uses the [Secret Service API](https://specifications.freedesktop.org/secret-service-spec/latest/) on Linux, Keychain on macOS, and Credential Manager on Windows.
+- **Managed password file** (`file`) — writes an atomic mode `0600` file inside a `0700` directory at `${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` on Unix/macOS (`%APPDATA%\obscuro\vaults\<hash>.pw` on Windows), where `<hash>` is the first 16 hex characters of `sha256(salt)`. Requires an absolute `HOME` or `XDG_CONFIG_HOME` path.
 
 ### Linux
 
-A running Secret Service provider is required. Install one of:
+Keychain support requires a running Secret Service provider. Install one of:
 
 - GNOME Keyring (`sudo apt-get install gnome-keyring` on Debian/Ubuntu; `sudo dnf install gnome-keyring` on Fedora)
 - KeePassXC with secret-service integration enabled (`Tools → Settings → Secret Service Integration → Enable`)
 - KWallet with the secret-service module
 
-Headless servers, minimal containers, and CI runners typically have no Secret Service provider — see "Keychain unavailable?" below.
+Headless servers, minimal containers, and CI runners typically have no Secret Service provider — use the managed password-file backend (`--backend=file`) or see "Keychain unavailable?" below.
 
 ### macOS
 
@@ -32,15 +35,15 @@ Credential Manager is available by default on Windows 10 and later.
 </Callout>
 
 <Callout type="warn">
-  **Keychain unavailable?** If your host has no keychain (headless Linux, minimal container, CI runner), pick the managed-file backend from the selector, or use one of these alternatives:
+  **Keychain unavailable?** If your host has no keychain (headless Linux, minimal container, CI runner), pick the managed-file backend (`--backend=file`), or use one of these alternatives:
 
 - `obscuro <cmd> --password-file /path/to/pw` — read the master password from a file (mode `600` recommended)
 - `obscuro <cmd> --password-file -` — read from stdin (useful in pipes)
 - `OBSCURO_PASSWORD=... obscuro <cmd>` — pass via environment variable
 
-See [configuration](/docs/configuration) for the full password-resolution order.
+See [Configuration](/docs/configuration) for the full password-resolution order.
 
-For a full walkthrough per distro, plus dbus verification and common failure modes, see [Troubleshooting](/docs/troubleshooting).
+For a full walkthrough per distro, plus D-Bus verification and common failure modes, see [Troubleshooting](/docs/troubleshooting).
 
 </Callout>
 
@@ -52,20 +55,29 @@ For a full walkthrough per distro, plus dbus verification and common failure mod
 obscuro auth doctor
 ```
 
-Prints a table of detected password backends with availability and diagnostics for each row. This is diagnostic-only — runs minimal transient probes (sentinel keychain entry + temp file, both immediately deleted) without modifying vault config or stored passwords.
+Prints a diagnostic report for each detected password backend (`keychain` and `file`) with verbose diagnostics enabled by default, followed by a link to the troubleshooting docs.
+
+- **Diagnostic-only:** runs minimal transient probes (a sentinel keychain entry and a temp probe file, both immediately deleted) without modifying `.obscuro/config.json` or stored passwords.
+- **Works before `obscuro init`:** if the vault is not initialized, prints a non-fatal notice (`vault not initialized: ...`) to stderr and still probes every backend.
+- **Always exits `0`**, even if the vault is uninitialized or all backends are unavailable.
 
 Sample output:
 
 ```text
 obscuro auth doctor — backend availability
-[✓] keychain: OS keychain — ready
-    DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/1000/bus
-    XDG_SESSION_TYPE: x11
-[✗] keychain: OS keychain — Secret Service reachable but login collection is locked/missing — try 'secret-tool store' first, or use file backend
-[✓] file: managed file — ready — writes to /root/.config/obscuro/vaults/a1b2c3d4e5f6a7b8.pw
-```
+[✗] keychain: OS keychain — dbus session bus unreachable — install gnome-keyring or use file backend
+    DBUS_SESSION_BUS_ADDRESS:
+    XDG_SESSION_TYPE:
+    error: exec: "dbus-launch": executable file not found in $PATH
+    keychain unavailable
+    ...
+[✓] file: managed file — ready — writes to /home/user/.config/obscuro/vaults/a1b2c3d4e5f6a7b8.pw
+    resolved path: /home/user/.config/obscuro/vaults/a1b2c3d4e5f6a7b8.pw
+    XDG_CONFIG_HOME:
+    pwfile present: false
 
-Always exits 0, even if all backends are unavailable.
+see https://cranklabs.github.io/obscuro/docs/troubleshooting/
+```
 
 ### auth store
 
@@ -73,12 +85,17 @@ Always exits 0, even if all backends are unavailable.
 obscuro auth store
 ```
 
-Prompts for your master password, then launches an interactive selector so you can pick which backend stores it (OS keychain or managed file, keyed by your vault's salt).
+Stores the vault's master password in your chosen backend:
+
+1. Detects available backends and launches the interactive backend selector first (or validates `--backend=keychain|file` non-interactively).
+2. Prompts for (or resolves via `--password` / `--password-file` / `OBSCURO_PASSWORD`) your master password and verifies it against `.obscuro/config.json`.
+3. Stores the password in the selected backend (keyed by your vault's salt) and saves `password_backend` and `schema_version: 2` in `.obscuro/config.json`.
+4. **Cleans up prior credentials when switching backends** — switching from `keychain` to `file` deletes the previous keychain entry, and switching from `file` to `keychain` deletes the previous `.pw` file.
 
 **Flags:**
 
-- `--backend=keychain|file` — Pass `--backend=keychain` or `--backend=file` to skip the interactive selector (useful in CI/scripts). If the chosen backend is unavailable, exits with code 3.
-- `--verbose` — Also available on `auth status` and `auth doctor`. Expands each row with full diagnostics.
+- `--backend=keychain|file` — select a backend non-interactively (useful in CI/scripts). If the chosen backend is unknown or unavailable, exits with code `3`.
+- `--verbose` — persistent flag on `auth`; starts the selector with verbose diagnostics expanded (and expands rows on `auth status`).
 
 **Exit codes:**
 
@@ -87,7 +104,7 @@ Prompts for your master password, then launches an interactive selector so you c
 | `0`       | Password stored successfully.                                                                                                       |
 | `1`       | Config/crypto error (vault not initialized, wrong password, disk I/O).                                                              |
 | `2`       | Non-TTY session and no `--backend` flag, or user cancelled the selector. Stderr lists the flag recipes to run non-interactively.    |
-| `3`       | `--backend=<name>` was passed but that backend is not available on this host. Stderr shows the underlying reason from the detector. |
+| `3`       | `--backend=<name>` was passed but that backend is unknown or not available on this host. Stderr shows the reason from the detector. |
 
 **Scriptable example:**
 
@@ -105,15 +122,29 @@ fi
 obscuro auth clear
 ```
 
-Removes the stored password from the keychain.
+Removes stored master passwords for the current vault from **both** backends and disables configured backend lookup:
+
+- Deletes any matching OS keychain entry for the vault's salt.
+- Deletes any matching managed password file (`${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` on Unix/macOS, or `%APPDATA%\obscuro\vaults\<hash>.pw` on Windows).
+- Resets `password_backend` in `.obscuro/config.json` to `"none"` if a backend was configured.
 
 ### auth status
 
 ```sh
-obscuro auth status
+obscuro auth status [--verbose]
 ```
 
-Tells you whether a password is currently saved in the keychain.
+Prints the vault's configured backend, live availability rows for both `keychain` and `file`, the vault's salt fingerprint (first 8 characters), and the detected git repository root path. Pass `--verbose` to expand each backend row with full diagnostics (`DBUS_SESSION_BUS_ADDRESS`, `XDG_SESSION_TYPE`, resolved `.pw` path, `XDG_CONFIG_HOME`, `pwfile present`, and remediation details on errors).
+
+Sample output:
+
+```text
+Configured backend: file
+[✗] keychain: OS keychain — dbus session bus unreachable — install gnome-keyring or use file backend
+[✓] file: managed file — ready — writes to /home/user/.config/obscuro/vaults/a1b2c3d4e5f6a7b8.pw
+Salt fingerprint: dGhpcy1p...
+Repo: /home/user/projects/myapp
+```
 
 ## Supported Keychains
 
@@ -123,7 +154,7 @@ Tells you whether a password is currently saved in the keychain.
 | Linux   | Secret Service (DBUS) |
 | Windows | Credential Manager    |
 
-Under the hood, this uses [go-keyring](https://github.com/zalando/go-keyring).
+Under the hood, keychain access uses [go-keyring](https://github.com/zalando/go-keyring).
 
 <Callout type="info">
   Prefer `obscuro auth doctor` first — it prints exactly which backends are

@@ -7,8 +7,10 @@
     "list",
     "remove",
     "edit",
+    "import",
     "inject",
     "run",
+    "namespace",
     "auth",
     "upgrade",
     "version"

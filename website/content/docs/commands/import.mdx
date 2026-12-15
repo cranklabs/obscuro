@@ -1,0 +1,82 @@
+---
+title: obscuro import
+description: Import secrets from a .env file into the selected namespace
+---
+
+## Usage
+
+```sh
+obscuro import FILE [flags]
+```
+
+Parses a `.env` file, validates all key names and values, encrypts them with the vault's master key, and writes them atomically into the selected [namespace](/docs/namespaces). Without `-n` / `--namespace`, secrets are imported into `default`. Named namespaces are created automatically on first write.
+
+## Flags
+
+| Flag            | Default | What it does                                                                                                        |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--on-conflict` | `fail`  | How to handle pre-existing keys when running non-interactively (stdin is not a TTY): `fail`, `skip`, or `overwrite` |
+
+Global flags (`-n` / `--namespace`, `-p` / `--password`, `--password-file`) also apply.
+
+## Parsing and Validation
+
+Obscuro parses the file with `godotenv.Read` without loading values into the process environment. Standard `.env` syntax (comments, quoted values, `export KEY=VALUE`) is supported.
+
+Before any secret is written, every entry is validated:
+
+- **Key names** must match `^[A-Z][A-Z0-9_]*$` (uppercase ASCII letters, digits, and underscores, starting with an uppercase letter).
+- **Values** must be non-empty — empty values are rejected.
+
+If any entry fails validation, `obscuro import` exits with an error listing all invalid or empty keys without modifying the vault.
+
+## Conflict Handling
+
+After authenticating and parsing the file, Obscuro prints a count of new and pre-existing keys to stderr:
+
+```text
+Found 3 new secrets and 2 pre-existing secrets in .env.
+```
+
+### Interactive (TTY)
+
+When stdin is an interactive terminal, Obscuro launches a selector (`↑`/`↓` or `k`/`j` to navigate, `Enter` to confirm, `q`/`Esc`/`Ctrl+C` to cancel):
+
+- **When pre-existing keys exist:** choose between `Import new secrets only` (`new-only`), `Import new and overwrite existing` (`overwrite`), or `Cancel` (`cancel`).
+- **When all keys are new:** choose between `Import <N> new secret(s)` or `Cancel`.
+
+Cancelling prints `Import cancelled. No changes made.` to stderr and exits with code `0`.
+
+### Non-Interactive (CI / Piped stdin)
+
+When stdin is not a TTY, `--on-conflict` decides what happens:
+
+- `fail` (default): fails with an error listing the conflicting keys if any pre-existing keys would be overwritten; succeeds if all keys are new.
+- `skip`: imports only new keys and leaves pre-existing keys unchanged.
+- `overwrite`: imports new keys and overwrites pre-existing keys with values from `FILE`.
+
+## Output
+
+Nothing is written to stdout. On completion, Obscuro prints a summary to stderr:
+
+```text
+Import complete: 3 added, 0 overwritten, 2 skipped.
+```
+
+## Examples
+
+```sh
+# Interactive import into the default namespace
+obscuro import .env
+
+# Non-interactive import into production, keeping existing keys
+obscuro import prod.env -n production --on-conflict=skip
+
+# Non-interactive import overwriting pre-existing keys
+obscuro import staging.env -n staging --on-conflict=overwrite
+```
+
+<Callout type="warn">
+  Delete the plaintext `.env` file (or keep it gitignored) after importing so
+  unencrypted secrets are never committed to version control.
+</Callout>

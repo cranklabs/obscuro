@@ -8,17 +8,17 @@ description: Install Obscuro via script or build from source
 The fastest way — just run:
 
 ```sh
-curl -sSL https://raw.githubusercontent.com/janklabs/obscuro/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | bash
 ```
 
 This grabs the latest release binary for your platform from GitHub.
 
 ## Build from Source
 
-You'll need Go 1.21 or later.
+You'll need Go 1.27.5 or later.
 
 ```sh
-git clone https://github.com/janklabs/obscuro.git
+git clone https://github.com/cranklabs/obscuro.git
 cd obscuro
 go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 ```

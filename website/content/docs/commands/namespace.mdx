@@ -1,0 +1,33 @@
+---
+title: obscuro namespace
+description: List secret namespaces in the repository vault
+---
+
+## Usage
+
+```sh
+obscuro namespace list
+```
+
+Alias: `obscuro namespaces list`. Takes no arguments.
+
+## Behavior
+
+Prints all namespaces in the repository vault to stdout, one per line, in sorted alphabetical order:
+
+- Always includes `default` (stored in `.obscuro/secrets.json`), plus every persisted named namespace found in `.obscuro/namespaces/<name>.json`.
+- **No password required** — reads only filenames and never decrypts secret values.
+- Fails if the repository has not been initialized (`not initialized — run 'obscuro init' first`).
+
+Named namespaces are created automatically by the first successful `obscuro set` or `obscuro import` targeting `-n` / `--namespace <name>`. Reading an absent namespace with other commands treats it as empty and creates no files.
+
+## Example
+
+```sh
+$ obscuro namespace list
+default
+production
+staging
+```
+
+See [Namespaces](/docs/namespaces) for naming rules, storage layout, and cross-command usage.
