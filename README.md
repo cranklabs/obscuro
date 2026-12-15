@@ -1,6 +1,6 @@
 # Obscuro
 
-[![CI](https://github.com/janklabs/obscuro/actions/workflows/ci.yml/badge.svg)](https://github.com/janklabs/obscuro/actions/workflows/ci.yml)
+[![CI](https://github.com/cranklabs/obscuro/actions/workflows/ci.yml/badge.svg)](https://github.com/cranklabs/obscuro/actions/workflows/ci.yml)
 
 Encrypted secrets in your repository that AI coding agents can use without reading them. Obscuro encrypts values with a password-derived key (Argon2id + AES-256-GCM) and stores them in `.obscuro/` at the git root. Agents (and people, and CI) can list secret names, run commands with secrets in the environment, and inject them into templates, without the decrypted values passing through their context, logs, or commits.
 
@@ -27,17 +27,17 @@ Agent rules are a convention, not a sandbox: an agent that can run `obscuro run`
 ### One-liner
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/janklabs/obscuro/main/install.sh | sh
+curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
 ```
 
-This downloads the latest prebuilt binary for your OS/architecture from [GitHub Releases](https://github.com/janklabs/obscuro/releases), verifies its SHA-256 checksum, installs it to `~/.local/bin`, and optionally adds it to your `PATH`. No Go toolchain required.
+This downloads the latest prebuilt binary for your OS/architecture from [GitHub Releases](https://github.com/cranklabs/obscuro/releases), verifies its SHA-256 checksum, installs it to `~/.local/bin`, and optionally adds it to your `PATH`. No Go toolchain required.
 
 Supported platforms: Linux (amd64, arm64), macOS (amd64, arm64), Windows (amd64, arm64).
 
 To install a specific version or to a custom directory:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/janklabs/obscuro/main/install.sh | \
+curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
   OBSCURO_VERSION=v1.7.11 OBSCURO_INSTALL_DIR=/usr/local/bin bash
 ```
 
@@ -45,7 +45,7 @@ curl -sSL https://raw.githubusercontent.com/janklabs/obscuro/main/install.sh | \
 
 ### Manual download
 
-Grab the appropriate archive from [Releases](https://github.com/janklabs/obscuro/releases/latest), verify it against `checksums.txt`, then move it onto your `PATH`:
+Grab the appropriate archive from [Releases](https://github.com/cranklabs/obscuro/releases/latest), verify it against `checksums.txt`, then move it onto your `PATH`:
 
 ```bash
 mv obscuro-v1.7.11-linux-amd64 ~/.local/bin/obscuro
@@ -57,7 +57,7 @@ chmod +x ~/.local/bin/obscuro
 Requires [Go 1.21+](https://go.dev/dl).
 
 ```bash
-git clone https://github.com/janklabs/obscuro.git
+git clone https://github.com/cranklabs/obscuro.git
 cd obscuro
 go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 mv obscuro ~/.local/bin/  # or anywhere on your PATH

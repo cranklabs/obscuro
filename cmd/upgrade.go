@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	repoOwner = "janklabs"
+	repoOwner = "cranklabs"
 	repoName  = "obscuro"
 )
 
@@ -35,7 +35,7 @@ var upgradeSkipChecksum bool
 
 var (
 	upgradeRequireSignature bool
-	cosignCertIdentityRegex           = `https://github\.com/janklabs/obscuro/\.github/workflows/release\.yml@.*`
+	cosignCertIdentityRegex           = `^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$`
 	cosignOIDCIssuer                  = `https://token.actions.githubusercontent.com`
 	lookPath                          = exec.LookPath // test seam
 	replaceBinary                     = atomicReplace // test seam
@@ -49,7 +49,7 @@ var upgradeCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := runUpgrade(); err != nil {
-			fmt.Fprintf(os.Stderr, "\nUpgrade failed. You can reinstall manually:\n  curl -sSL https://raw.githubusercontent.com/janklabs/obscuro/main/install.sh | sh\n")
+			fmt.Fprintf(os.Stderr, "\nUpgrade failed. You can reinstall manually:\n  curl -sSL https://raw.githubusercontent.com/%s/%s/main/install.sh | sh\n", repoOwner, repoName)
 			return err
 		}
 		return nil
@@ -171,7 +171,7 @@ func runUpgradeFromURLs(currentVersion, latestTagAPIURL, downloadBaseURL, releas
 
 func init() {
 	upgradeCmd.Flags().BoolVar(&upgradeSkipChecksum, "insecure-skip-checksum", false, "skip SHA-256 verification of the downloaded binary (UNSAFE)")
-	upgradeCmd.Flags().BoolVar(&upgradeRequireSignature, "require-signature", false, "require cosign signature verification (default: warn-only)")
+	upgradeCmd.Flags().BoolVar(&upgradeRequireSignature, "require-signature", false, "require cosign signature verification (fail if cosign or signature artifacts are unavailable)")
 	rootCmd.AddCommand(upgradeCmd)
 }
 
@@ -192,11 +192,7 @@ func verifyCosignSignature(binaryPath, sigPath, certPath string, requireSig bool
 		binaryPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		if requireSig {
-			return fmt.Errorf("cosign verification failed: %s: %w", string(out), err)
-		}
-		fmt.Fprintf(stderr, "warning: cosign verification failed (non-fatal in opportunistic mode): %s\n", string(out))
-		return nil
+		return fmt.Errorf("cosign verification failed: %s: %w", strings.TrimSpace(string(out)), err)
 	}
 	fmt.Fprintln(stderr, "cosign signature verified")
 	return nil
