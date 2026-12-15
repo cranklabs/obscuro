@@ -15,7 +15,7 @@ docs/
 ├── security.mdx
 ├── storage.mdx
 ├── troubleshooting.mdx
-├── commands/                # One MDX per CLI verb (init, set, get, list, remove, edit, import, inject, run, namespace, auth, upgrade, version)
+├── commands/                # One MDX per CLI verb (init, set, get, list, remove, edit, import, inject, run, namespace, migrate, auth, upgrade, version)
 │   └── meta.json            # Sidebar order for this section
 └── guides/                  # docker-compose, helm-integration, kubernetes
     └── meta.json

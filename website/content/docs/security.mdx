@@ -29,7 +29,7 @@ All secrets are encrypted with **AES-256-GCM** (authenticated encryption):
   "obscuro:v2:secret:" || uint64_be(len(namespace)) || namespace || uint64_be(len(key)) || key
   ```
 
-- **Legacy v1 compatibility:** existing unprefixed ciphertexts (`<base64(nonce || ciphertext || tag)>`, `nil` AAD) continue to decrypt seamlessly on read. Writing or updating a key (`set`, `edit`, `import`) automatically upgrades that entry to `"v2:"` without changing `config.json`'s `schema_version`.
+- **Legacy v1 compatibility:** existing unprefixed ciphertexts (`<base64(nonce || ciphertext || tag)>`, `nil` AAD) continue to decrypt seamlessly on read. Writing or updating a key (`set`, `edit`, `import`) automatically upgrades that entry to `"v2:"` without changing `config.json`'s `schema_version`. To audit or bulk-upgrade an entire legacy vault (including `config.json`'s `verification_token`), run [`obscuro migrate`](/docs/commands/migrate).
 
 GCM gives you both confidentiality and integrity — if anyone tampers with the ciphertext, or swaps a `"v2:"` ciphertext to another key name or namespace, decryption fails.
 
@@ -52,13 +52,14 @@ During `init`, Obscuro encrypts the string `"obscuro-verify"` and saves it as `v
 - Compromised machines with memory access
 - Keyloggers capturing your master password
 - Weak master passwords (Argon2id helps, but can't save a trivial password)
-- **Untouched legacy v1 entries:** unprefixed v1 ciphertexts have `nil` AAD and remain unprotected against key/namespace swapping until rewritten. Re-save sensitive legacy secrets with `obscuro set` (or `obscuro import --on-conflict=overwrite`) to upgrade them to `"v2:"`.
-- **Mixed-version teams:** older Obscuro binaries cannot decrypt `"v2:"` ciphertexts. Upgrade developer and CI binaries before writing `"v2:"` secrets to a shared repository.
+- **Untouched legacy v1 entries:** unprefixed v1 ciphertexts have `nil` AAD and remain unprotected against key/namespace swapping until upgraded. Audit for legacy entries with `obscuro migrate --dry-run` and upgrade them in bulk with [`obscuro migrate`](/docs/commands/migrate) (or re-save individual keys with `obscuro set`).
+- **Mixed-version teams:** older Obscuro binaries cannot decrypt `"v2:"` ciphertexts. Upgrade developer, CI, and host binaries to `v1.14.0` or later before writing `"v2:"` secrets or running `obscuro migrate` on a shared repository.
 
 ## Recommendations
 
 - Pick a strong master password — 16+ characters
 - Use the OS keychain (`obscuro auth store --backend=keychain`) when available so the master password never touches disk as plaintext
 - On headless hosts, minimal containers, or CI where no keychain is available, use the managed password-file backend (`obscuro auth store --backend=file`), which writes an atomic mode `0600` file under a `0700` directory at `${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` (where `<hash>` is the first 16 hex characters of `sha256(base64-encoded salt)`; `%APPDATA%\obscuro\vaults\<hash>.pw` on Windows) and requires an absolute `HOME` or `XDG_CONFIG_HOME` path — or pass `--password-file` / `OBSCURO_PASSWORD` from a secrets manager
+- Audit legacy vaults with `obscuro migrate --dry-run` and upgrade remaining v1 entries to `"v2:"` with [`obscuro migrate`](/docs/commands/migrate) once all team and CI binaries are on `v1.14.0+`
 - Rotate secrets with `obscuro set KEY` using new values (which also upgrades legacy v1 entries to `"v2:"`)
 - Keep `.obscuro/` committed — secret values are encrypted (secret names and namespace names remain public metadata)

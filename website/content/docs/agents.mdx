@@ -65,6 +65,7 @@ obscuro version            # is the CLI installed?
 obscuro namespace list     # which namespaces exist? (always includes default)
 obscuro list -n <name>     # which secret names exist in a namespace?
 obscuro auth status        # is a non-interactive password backend configured?
+obscuro migrate --dry-run  # are any legacy v1 entries awaiting v2 AAD upgrade?
 ```
 
 `obscuro list` prints `No secrets stored.` for an empty or absent namespace.
@@ -145,6 +146,13 @@ obscuro import .env -n my-app --on-conflict=fail
 
 Use `--on-conflict=skip` to keep existing values or `--on-conflict=overwrite` to
 replace them. Without a terminal, the default `fail` refuses to overwrite.
+
+**Legacy v1 vaults**: audit format status without a password using
+`obscuro migrate --dry-run` (or `obscuro migrate -n <name> --dry-run` for a
+single namespace). Before running a live `obscuro migrate`, confirm with the
+user that all developer, CI, and host binaries are running `v1.14.0+`, because
+older binaries cannot decrypt `"v2:"` ciphertexts. Live migration never prints
+secret values.
 
 ## Troubleshooting
 

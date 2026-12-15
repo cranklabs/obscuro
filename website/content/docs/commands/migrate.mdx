@@ -1,0 +1,108 @@
+---
+title: obscuro migrate
+description: Audit and upgrade legacy v1 vault entries to the v2 AAD ciphertext format
+---
+
+## Usage
+
+```sh
+obscuro migrate [flags]
+```
+
+Re-encrypts legacy unprefixed (`v1`) ciphertexts into the authenticated `"v2:"` AAD format, binding each secret to its [namespace](/docs/namespaces) and key name and binding `.obscuro/config.json`'s `verification_token` to its own verification domain. See [Security](/docs/security) and [Storage](/docs/storage) for details on the ciphertext format.
+
+## Flags
+
+| Flag        | Default | What it does                                                                                             |
+| ----------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `--dry-run` | `false` | Inspect vault format and report what would be migrated without decrypting, prompting, or modifying files |
+
+Global flags also apply:
+
+- `-n` / `--namespace <name>` — scope the audit or migration to a single namespace (leaving `.obscuro/config.json` and all other namespaces untouched).
+- `-p` / `--password` and `--password-file` — supply the master password for live migrations (not needed with `--dry-run`).
+
+## Scope
+
+### Vault-Wide (Default)
+
+When `-n` / `--namespace` is not passed, `obscuro migrate` operates across the entire repository vault:
+
+- `.obscuro/config.json` (`verification_token`)
+- The `default` namespace (`.obscuro/secrets.json`)
+- Every named namespace in `.obscuro/namespaces/<name>.json`, processed in sorted alphabetical order
+
+### Single Namespace (`-n <name>`)
+
+When `-n` / `--namespace` is explicitly passed (including `-n default`), `obscuro migrate` inspects or upgrades only that validated namespace:
+
+- `.obscuro/config.json` and all other namespaces are left untouched.
+- If the targeted namespace does not exist yet, Obscuro reports it as already up to date (`0 secrets`) and does not create a namespace file.
+
+## Dry Run (Passwordless Audit)
+
+Pass `--dry-run` to inspect a vault's ciphertext format without decrypting anything:
+
+- **No password required:** does not prompt for a password or read stored credentials, making it safe for CI checks and AI coding agents.
+- **Zero disk writes:** inspects format prefixes only and modifies no files.
+- **Strict format checks:** fails immediately if any entry uses an unsupported future ciphertext version prefix (for example, `v3:`) or if the repository is not initialized (`not initialized — run 'obscuro init' first`).
+
+## Safety Guarantees
+
+- **All-or-nothing in-memory validation:** Live migration authenticates once, then decrypts and re-encrypts all legacy `v1` entries (and stages the upgraded `verification_token` when running vault-wide) in memory before writing any file on disk. If the password is wrong, any legacy entry fails decryption, or an unsupported format prefix is encountered, Obscuro exits with an error and writes zero files.
+- **Idempotent with zero churn:** Already-`"v2:"` secrets keep their exact existing ciphertext (no nonce churn). Untouched namespace files and an already-v2 `config.json` are not rewritten, and re-running `obscuro migrate` on an up-to-date vault modifies zero files.
+- **Exact value and config preservation:** Secret plaintext bytes (including empty values, whitespace, trailing newlines, multiline text, UTF-8, and binary data) are preserved verbatim. `config.json`'s `salt`, `password_backend`, and `schema_version` remain unchanged.
+- **Atomic writes and zero secret leakage:** Modified vault files are written atomically, and `obscuro migrate` never prints secret values, ciphertexts, salts, or passwords to stdout or stderr.
+
+## Output
+
+Reports are written to stdout in deterministic, alphabetically sorted namespace order.
+
+**Dry run (vault-wide):**
+
+```text
+Dry run — no files were modified.
+Verification token (config.json): legacy v1 (would migrate to v2)
+Namespace "default": 1 legacy v1 (would migrate), 1 already v2
+Namespace "production": 2 legacy v1 (would migrate), 0 already v2
+Summary: would migrate 3 secrets and verification token to v2 AAD format (1 secret already v2).
+```
+
+**Live migration (vault-wide):**
+
+```text
+Verification token (config.json): migrated to v2
+Namespace "default": migrated 1 secret to v2 (1 already v2)
+Namespace "production": migrated 2 secrets to v2 (0 already v2)
+Migration complete: migrated 3 secrets and verification token to v2 AAD format (1 secret already v2).
+```
+
+**Already up to date:**
+
+```text
+Vault is already up to date (all 4 secrets and verification token use v2 AAD format).
+```
+
+## Examples
+
+```sh
+# Audit the entire vault without a password or writing files
+obscuro migrate --dry-run
+
+# Upgrade the entire vault (config.json, default, and all named namespaces)
+obscuro migrate
+
+# Audit a single namespace without a password
+obscuro migrate -n production --dry-run
+
+# Upgrade only the production namespace (leaves config.json and other namespaces untouched)
+obscuro migrate -n production
+```
+
+<Callout type="warn">
+  **Mixed-version teams:** Older Obscuro binaries cannot decrypt `"v2:"`
+  ciphertexts. Upgrade all developer, CI, and host `obscuro` binaries to
+  `v1.14.0` or later (for example with [`obscuro
+  upgrade`](/docs/commands/upgrade)) before running `obscuro migrate` on a
+  shared repository.
+</Callout>
