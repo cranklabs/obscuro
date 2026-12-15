@@ -359,3 +359,240 @@ func TestInjectNonUppercaseStoredKeysUntouchedCLI(t *testing.T) {
 		t.Fatalf("expected 'No secrets injected.' in stderr, got %q", stderr)
 	}
 }
+
+func resetInjectFlags(t *testing.T) {
+	t.Helper()
+	injectStrict = false
+	injectCheck = false
+	t.Cleanup(func() {
+		injectStrict = false
+		injectCheck = false
+		rootCmd.SetIn(nil)
+	})
+}
+
+func forbidPasswordPrompt(t *testing.T) {
+	t.Helper()
+	useMockKeyring(t)
+	password = ""
+	passwordFile = ""
+	t.Setenv("OBSCURO_PASSWORD", "")
+	origPrompt := promptPasswordFn
+	promptPasswordFn = func(prompt string) (string, error) {
+		t.Fatalf("promptPasswordFn must not be called (prompt=%q)", prompt)
+		return "", nil
+	}
+	t.Cleanup(func() { promptPasswordFn = origPrompt })
+}
+
+func TestInjectCheckPassesWithoutPassword(t *testing.T) {
+	setup(t)
+	resetInjectFlags(t)
+	seedVaultSecrets(t, map[string]string{
+		"A_KEY": "super-secret-alpha",
+	})
+	// Store an undecryptable ciphertext for Z_KEY to prove --check never decrypts values.
+	secrets, err := store.LoadNamespaceSecrets(store.DefaultNamespace)
+	if err != nil {
+		t.Fatalf("LoadNamespaceSecrets: %v", err)
+	}
+	secrets["Z_KEY"] = "not-valid-ciphertext!!!"
+	if err := store.SaveNamespaceSecrets(store.DefaultNamespace, secrets); err != nil {
+		t.Fatalf("SaveNamespaceSecrets: %v", err)
+	}
+
+	forbidPasswordPrompt(t)
+
+	rootCmd.SetIn(strings.NewReader("z: __Z_KEY__\na: __A_KEY__\nz2: __Z_KEY__\n"))
+	stdout, stderr, err := execCmd(t, "inject", "--check")
+	if err != nil {
+		t.Fatalf("inject --check failed: %v", err)
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout in --check mode, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "Verified: A_KEY, Z_KEY\n") {
+		t.Fatalf("expected sorted verification message in stderr, got %q", stderr)
+	}
+	if strings.Contains(stdout, "super-secret-alpha") || strings.Contains(stderr, "super-secret-alpha") {
+		t.Fatalf("secret value leaked in --check output: stdout=%q stderr=%q", stdout, stderr)
+	}
+}
+
+func TestInjectCheckFailsOnMissingKeysSorted(t *testing.T) {
+	setup(t)
+	resetInjectFlags(t)
+	seedVaultSecrets(t, map[string]string{
+		"KNOWN": "known-val",
+	})
+	forbidPasswordPrompt(t)
+
+	rootCmd.SetIn(strings.NewReader("__Z_MISS__ __KNOWN__ __A_MISS__ __Z_MISS__"))
+	stdout, stderr, err := execCmd(t, "inject", "--check")
+	if err == nil {
+		t.Fatal("expected error when placeholders are missing in --check mode")
+	}
+	if err.Error() != "unresolved placeholders: A_MISS, Z_MISS" {
+		t.Fatalf("expected sorted missing keys error, got %q", err.Error())
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout on --check failure, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "unresolved placeholders: A_MISS, Z_MISS") {
+		t.Fatalf("expected sorted missing keys on stderr, got %q", stderr)
+	}
+	if strings.Contains(stdout, "known-val") || strings.Contains(stderr, "known-val") {
+		t.Fatalf("secret value leaked on --check failure: stdout=%q stderr=%q", stdout, stderr)
+	}
+}
+
+func TestInjectCheckNamespaceIsolation(t *testing.T) {
+	setup(t)
+	resetInjectFlags(t)
+	initVault(t)
+
+	if err := store.SaveNamespaceSecrets(store.DefaultNamespace, map[string]string{
+		"DEFAULT_ONLY": "!!!",
+		"SHARED":       "!!!",
+	}); err != nil {
+		t.Fatalf("save default secrets: %v", err)
+	}
+	if err := store.SaveNamespaceSecrets("production", map[string]string{
+		"PROD_KEY": "!!!",
+		"SHARED":   "!!!",
+	}); err != nil {
+		t.Fatalf("save production secrets: %v", err)
+	}
+
+	forbidPasswordPrompt(t)
+
+	// All placeholders exist in production namespace.
+	rootCmd.SetIn(strings.NewReader("p=__PROD_KEY__ s=__SHARED__"))
+	stdout, stderr, err := execCmd(t, "inject", "--check", "-n", "production")
+	if err != nil {
+		t.Fatalf("inject --check -n production failed: %v", err)
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "Verified: PROD_KEY, SHARED\n") {
+		t.Fatalf("expected verified keys in stderr, got %q", stderr)
+	}
+
+	// Key present only in default must NOT satisfy -n production.
+	rootCmd.SetIn(strings.NewReader("p=__PROD_KEY__ d=__DEFAULT_ONLY__"))
+	stdout, stderr, err = execCmd(t, "inject", "--check", "-n", "production")
+	if err == nil {
+		t.Fatal("expected error when key exists only in default, not in production")
+	}
+	if err.Error() != "unresolved placeholders: DEFAULT_ONLY" {
+		t.Fatalf("expected DEFAULT_ONLY missing error, got %q", err.Error())
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "unresolved placeholders: DEFAULT_ONLY") {
+		t.Fatalf("expected DEFAULT_ONLY on stderr, got %q", stderr)
+	}
+
+	// Non-existent namespace must not fall back to default.
+	rootCmd.SetIn(strings.NewReader("__SHARED__"))
+	stdout, _, err = execCmd(t, "inject", "--check", "-n", "staging")
+	if err == nil {
+		t.Fatal("expected error for missing key in absent namespace")
+	}
+	if err.Error() != "unresolved placeholders: SHARED" {
+		t.Fatalf("expected SHARED missing error, got %q", err.Error())
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout, got %q", stdout)
+	}
+}
+
+func TestInjectCheckZeroPlaceholders(t *testing.T) {
+	setup(t)
+	resetInjectFlags(t)
+	initVault(t)
+	forbidPasswordPrompt(t)
+
+	cases := []struct {
+		name  string
+		input string
+		args  []string
+	}{
+		{name: "plain text", input: "host: example.com\nport: 8080\n", args: []string{"inject", "--check"}},
+		{name: "empty stdin", input: "", args: []string{"inject", "--check"}},
+		{name: "non-matching syntax", input: "__lowercase__ __MY-KEY__ __1DIGIT__", args: []string{"inject", "--check"}},
+		{name: "absent namespace", input: "no placeholders here", args: []string{"inject", "--check", "-n", "staging"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rootCmd.SetIn(strings.NewReader(tc.input))
+			stdout, stderr, err := execCmd(t, tc.args...)
+			if err != nil {
+				t.Fatalf("inject --check failed: %v", err)
+			}
+			if stdout != "" {
+				t.Fatalf("expected empty stdout, got %q", stdout)
+			}
+			if !strings.Contains(stderr, "No placeholders found.") {
+				t.Fatalf("expected 'No placeholders found.' in stderr, got %q", stderr)
+			}
+		})
+	}
+}
+
+func TestInjectCheckUninitializedVault(t *testing.T) {
+	setup(t)
+	resetInjectFlags(t)
+	forbidPasswordPrompt(t)
+
+	rootCmd.SetIn(strings.NewReader("api: __API_KEY__\n"))
+	stdout, _, err := execCmd(t, "inject", "--check")
+	if err == nil {
+		t.Fatal("expected error for inject --check on uninitialized vault")
+	}
+	if !strings.Contains(err.Error(), "not initialized") {
+		t.Fatalf("expected 'not initialized' error, got: %v", err)
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout on uninitialized error, got %q", stdout)
+	}
+}
+
+func TestInjectZeroPlaceholdersSkipsAuth(t *testing.T) {
+	setup(t)
+	resetInjectFlags(t)
+	initVault(t)
+	forbidPasswordPrompt(t)
+
+	cases := []struct {
+		name  string
+		input string
+		args  []string
+	}{
+		{name: "plain text", input: "host: example.com\nport: 8080\n", args: []string{"inject"}},
+		{name: "empty stdin", input: "", args: []string{"inject"}},
+		{name: "non-matching syntax", input: "__lowercase__ __MY-KEY__", args: []string{"inject"}},
+		{name: "strict mode", input: "no placeholders here\n", args: []string{"inject", "--strict"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			injectStrict = false
+			injectCheck = false
+			rootCmd.SetIn(strings.NewReader(tc.input))
+			stdout, stderr, err := execCmd(t, tc.args...)
+			if err != nil {
+				t.Fatalf("inject failed without password: %v", err)
+			}
+			if stdout != tc.input {
+				t.Fatalf("expected stdin passed through unchanged %q, got %q", tc.input, stdout)
+			}
+			if !strings.Contains(stderr, "No secrets injected.") {
+				t.Fatalf("expected 'No secrets injected.' in stderr, got %q", stderr)
+			}
+		})
+	}
+}
