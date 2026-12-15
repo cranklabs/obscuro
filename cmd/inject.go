@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/janklabs/obscuro/internal/crypto"
 	"github.com/janklabs/obscuro/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -93,7 +92,7 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 			return nil
 		}
 
-		key, err := authenticate()
+		key, cfg, err := authenticateWithConfig()
 		if err != nil {
 			return err
 		}
@@ -111,7 +110,7 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 				unresolved = append(unresolved, name)
 				continue
 			}
-			plain, err := crypto.DecryptSecret(key, enc, namespace, name)
+			plain, err := decryptSecretForVault(cfg, key, enc, namespace, name)
 			if err != nil {
 				return fmt.Errorf("decrypting '%s': %w", name, err)
 			}

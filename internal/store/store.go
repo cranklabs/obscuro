@@ -46,17 +46,21 @@ func ResetRoot() {
 	repoRootErr = nil
 }
 
-// Config holds the Argon2id salt and verification token.
+// Config holds the Argon2id salt, verification token, and vault policy metadata.
 type Config struct {
 	Salt              string `json:"salt"`               // base64-encoded
 	VerificationToken string `json:"verification_token"` // base64(nonce||ciphertext)
-	// SchemaVersion and PasswordBackend were added in schema v2.
-	// Missing fields (v1 configs) are read as zero values — SchemaVersion=0,
-	// PasswordBackend="" — and treated as equivalent to "none". Writers always
-	// emit v2. json.Unmarshal ignores unknown fields (old binaries reading new
-	// files) and zero-fills missing fields (new binaries reading old files).
-	SchemaVersion   int    `json:"schema_version,omitempty"`
-	PasswordBackend string `json:"password_backend,omitempty"`
+	// SchemaVersion, PasswordBackend, and MinCiphertextVersion are additive
+	// schema v2 omitempty fields. Missing fields (v1 or older v2 configs) are
+	// read as zero values — SchemaVersion=0, PasswordBackend="" (treated as
+	// "none"), MinCiphertextVersion=0 (allows legacy v1 and v2 ciphertexts).
+	// Setting MinCiphertextVersion=2 enforces strict v2-only AAD ciphertexts.
+	// Writers always emit schema_version: 2. json.Unmarshal ignores unknown
+	// fields (old binaries reading new files) and zero-fills missing fields
+	// (new binaries reading old files).
+	SchemaVersion        int    `json:"schema_version,omitempty"`
+	PasswordBackend      string `json:"password_backend,omitempty"`
+	MinCiphertextVersion int    `json:"min_ciphertext_version,omitempty"`
 }
 
 // Dir returns the absolute path to the .obscuro directory at the repo root.

@@ -99,8 +99,8 @@ var authStoreCmd = &cobra.Command{
 		}
 
 		key := crypto.DeriveKey(pw, salt)
-		if !crypto.VerifyKey(key, cfg.VerificationToken) {
-			return fmt.Errorf("incorrect password — verify your input or re-initialize with 'obscuro init'")
+		if err := verifyVaultKey(key, cfg, effectiveMinCiphertextVersion(cfg)); err != nil {
+			return err
 		}
 
 		switch choice.Kind {

@@ -28,7 +28,7 @@ var editCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 
-		key, err := authenticate()
+		key, cfg, err := authenticateWithConfig()
 		if err != nil {
 			return err
 		}
@@ -43,7 +43,7 @@ var editCmd = &cobra.Command{
 			return fmt.Errorf("secret '%s' not found in namespace '%s'", name, namespace)
 		}
 
-		plaintext, err := crypto.DecryptSecret(key, encrypted, namespace, name)
+		plaintext, err := decryptSecretForVault(cfg, key, encrypted, namespace, name)
 		if err != nil {
 			return fmt.Errorf("decrypting secret: %w", err)
 		}

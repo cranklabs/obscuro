@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -628,5 +629,149 @@ func TestClassifyCiphertext(t *testing.T) {
 				t.Fatalf("ClassifyCiphertext(%q) error = %v, want upgrade obscuro hint", tc.encoded, err)
 			}
 		})
+	}
+}
+
+func TestDecryptSecretWithPolicy(t *testing.T) {
+	key := randomKey(t)
+	wrongKey := randomKey(t)
+	plaintext := []byte("strict-policy-secret")
+
+	v1Enc := encryptLegacyV1(t, key, plaintext)
+	v2Enc, err := EncryptSecret(key, plaintext, "production", "API_KEY")
+	if err != nil {
+		t.Fatalf("EncryptSecret: %v", err)
+	}
+
+	// Legacy v1 is accepted when minVersion < 2.
+	for _, minVer := range []int{0, 1} {
+		got, err := DecryptSecretWithPolicy(key, v1Enc, "production", "API_KEY", minVer)
+		if err != nil {
+			t.Fatalf("minVersion=%d legacy v1 unexpected error: %v", minVer, err)
+		}
+		if !bytes.Equal(got, plaintext) {
+			t.Fatalf("minVersion=%d legacy v1 mismatch: got %q, want %q", minVer, got, plaintext)
+		}
+	}
+
+	// Legacy v1 is rejected with ErrLegacyCiphertextRejected when minVersion >= 2.
+	for _, minVer := range []int{2, 3} {
+		_, err := DecryptSecretWithPolicy(key, v1Enc, "production", "API_KEY", minVer)
+		if !errors.Is(err, ErrLegacyCiphertextRejected) {
+			t.Fatalf("minVersion=%d legacy v1 error = %v, want ErrLegacyCiphertextRejected", minVer, err)
+		}
+		if !strings.Contains(err.Error(), "obscuro migrate") {
+			t.Fatalf("minVersion=%d error missing migration guidance: %v", minVer, err)
+		}
+	}
+
+	// Stripping "v2:" prefix from a v2 ciphertext is also rejected under strict v2.
+	stripped := strings.TrimPrefix(v2Enc, CiphertextVersionPrefix)
+	if _, err := DecryptSecretWithPolicy(key, stripped, "production", "API_KEY", 2); !errors.Is(err, ErrLegacyCiphertextRejected) {
+		t.Fatalf("stripped v2 prefix under strict v2: got %v, want ErrLegacyCiphertextRejected", err)
+	}
+
+	// v2 ciphertext succeeds under both permissive and strict policies.
+	for _, minVer := range []int{0, 1, 2} {
+		got, err := DecryptSecretWithPolicy(key, v2Enc, "production", "API_KEY", minVer)
+		if err != nil {
+			t.Fatalf("minVersion=%d v2 unexpected error: %v", minVer, err)
+		}
+		if !bytes.Equal(got, plaintext) {
+			t.Fatalf("minVersion=%d v2 mismatch: got %q, want %q", minVer, got, plaintext)
+		}
+	}
+
+	// Wrong key / wrong namespace / wrong name on v2 fail with auth error (not ErrLegacyCiphertextRejected).
+	if _, err := DecryptSecretWithPolicy(wrongKey, v2Enc, "production", "API_KEY", 2); err == nil || errors.Is(err, ErrLegacyCiphertextRejected) {
+		t.Fatalf("wrong key under strict v2: got %v, want auth error", err)
+	}
+	if _, err := DecryptSecretWithPolicy(key, v2Enc, "default", "API_KEY", 2); err == nil || errors.Is(err, ErrLegacyCiphertextRejected) {
+		t.Fatalf("wrong namespace under strict v2: got %v, want auth error", err)
+	}
+	if _, err := DecryptSecretWithPolicy(key, v2Enc, "production", "OTHER_KEY", 2); err == nil || errors.Is(err, ErrLegacyCiphertextRejected) {
+		t.Fatalf("wrong name under strict v2: got %v, want auth error", err)
+	}
+
+	// Unknown version prefix still returns unsupported version error under strict v2.
+	_, err = DecryptSecretWithPolicy(key, "v3:"+stripped, "production", "API_KEY", 2)
+	if err == nil || errors.Is(err, ErrLegacyCiphertextRejected) || !strings.Contains(err.Error(), "unsupported ciphertext format version") {
+		t.Fatalf("unknown prefix under strict v2: got %v, want unsupported version error", err)
+	}
+
+	// Empty namespace is still rejected.
+	if _, err := DecryptSecretWithPolicy(key, v2Enc, "", "API_KEY", 2); err == nil || !strings.Contains(err.Error(), "namespace must not be empty") {
+		t.Fatalf("empty namespace under strict v2: got %v", err)
+	}
+}
+
+func TestVerifyKeyWithPolicy(t *testing.T) {
+	key := randomKey(t)
+	wrongKey := randomKey(t)
+
+	v1Token := encryptLegacyV1(t, key, []byte(verificationPlaintext))
+	v2Token, err := CreateVerificationToken(key)
+	if err != nil {
+		t.Fatalf("CreateVerificationToken: %v", err)
+	}
+
+	// Legacy v1 token accepted when minVersion < 2.
+	for _, minVer := range []int{0, 1} {
+		ok, err := VerifyKeyWithPolicy(key, v1Token, minVer)
+		if err != nil || !ok {
+			t.Fatalf("minVersion=%d v1 token right key: ok=%v err=%v, want true/nil", minVer, ok, err)
+		}
+		ok, err = VerifyKeyWithPolicy(wrongKey, v1Token, minVer)
+		if err != nil || ok {
+			t.Fatalf("minVersion=%d v1 token wrong key: ok=%v err=%v, want false/nil", minVer, ok, err)
+		}
+	}
+
+	// Legacy v1 token rejected with ErrLegacyCiphertextRejected when minVersion >= 2.
+	for _, k := range [][]byte{key, wrongKey} {
+		ok, err := VerifyKeyWithPolicy(k, v1Token, 2)
+		if ok || !errors.Is(err, ErrLegacyCiphertextRejected) {
+			t.Fatalf("strict v2 legacy token: ok=%v err=%v, want false/ErrLegacyCiphertextRejected", ok, err)
+		}
+	}
+
+	// Stripped v2 token rejected with ErrLegacyCiphertextRejected under strict v2.
+	stripped := strings.TrimPrefix(v2Token, CiphertextVersionPrefix)
+	if ok, err := VerifyKeyWithPolicy(key, stripped, 2); ok || !errors.Is(err, ErrLegacyCiphertextRejected) {
+		t.Fatalf("strict v2 stripped token: ok=%v err=%v, want false/ErrLegacyCiphertextRejected", ok, err)
+	}
+
+	// v2 token succeeds with right key and fails cleanly (false, nil) with wrong key.
+	for _, minVer := range []int{0, 2} {
+		ok, err := VerifyKeyWithPolicy(key, v2Token, minVer)
+		if err != nil || !ok {
+			t.Fatalf("minVersion=%d v2 token right key: ok=%v err=%v, want true/nil", minVer, ok, err)
+		}
+		ok, err = VerifyKeyWithPolicy(wrongKey, v2Token, minVer)
+		if err != nil || ok {
+			t.Fatalf("minVersion=%d v2 token wrong key: ok=%v err=%v, want false/nil", minVer, ok, err)
+		}
+	}
+
+	// Malformed v2 token returns (false, nil) under strict v2.
+	if ok, err := VerifyKeyWithPolicy(key, "v2:!!!notbase64", 2); ok || err != nil {
+		t.Fatalf("strict v2 malformed v2 token: ok=%v err=%v, want false/nil", ok, err)
+	}
+
+	// Unknown version prefix returns unsupported-version error under both policies.
+	for _, minVer := range []int{0, 2} {
+		ok, err := VerifyKeyWithPolicy(key, "v3:"+stripped, minVer)
+		if ok || err == nil || !strings.Contains(err.Error(), "unsupported ciphertext format version") {
+			t.Fatalf("minVersion=%d v3 token: ok=%v err=%v, want false/unsupported version error", minVer, ok, err)
+		}
+	}
+
+	// Secret ciphertext with lookalike plaintext still fails domain separation.
+	lookalike, err := EncryptSecret(key, []byte(verificationPlaintext), "default", "TOKEN")
+	if err != nil {
+		t.Fatalf("EncryptSecret: %v", err)
+	}
+	if ok, err := VerifyKeyWithPolicy(key, lookalike, 2); ok || err != nil {
+		t.Fatalf("strict v2 lookalike secret: ok=%v err=%v, want false/nil", ok, err)
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/janklabs/obscuro/internal/crypto"
 	"github.com/janklabs/obscuro/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -107,7 +106,7 @@ Place Obscuro flags before -- and the command and its arguments after it.`,
 		// Cobra's duplicate error line below.
 		cmd.SilenceErrors = false
 
-		key, err := authenticate()
+		key, cfg, err := authenticateWithConfig()
 		if err != nil {
 			return err
 		}
@@ -122,7 +121,7 @@ Place Obscuro flags before -- and the command and its arguments after it.`,
 			if name == "" || strings.ContainsAny(name, "=\x00") {
 				return fmt.Errorf("secret %q cannot be used as an environment variable: name is empty or contains '=' or NUL", name)
 			}
-			value, err := crypto.DecryptSecret(key, secrets[name], namespace, name)
+			value, err := decryptSecretForVault(cfg, key, secrets[name], namespace, name)
 			if err != nil {
 				return fmt.Errorf("decrypting secret %q: %w", name, err)
 			}
