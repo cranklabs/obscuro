@@ -28,26 +28,9 @@ var initCmd = &cobra.Command{
 			return fmt.Errorf(".obscuro already initialized in this repository")
 		}
 
-		var pw string
-
-		if password != "" {
-			pw = password
-		} else {
-			pw1, err := promptPasswordFn("Enter master password: ")
-			if err != nil {
-				return err
-			}
-			if len(pw1) == 0 {
-				return fmt.Errorf("password cannot be empty")
-			}
-			pw2, err := promptPasswordFn("Confirm master password: ")
-			if err != nil {
-				return err
-			}
-			if pw1 != pw2 {
-				return fmt.Errorf("passwords do not match")
-			}
-			pw = pw1
+		pw, interactive, err := resolveInitPassword()
+		if err != nil {
+			return err
 		}
 
 		salt, err := crypto.GenerateSalt()
@@ -72,7 +55,7 @@ var initCmd = &cobra.Command{
 		// selector's post-choice SaveConfig writes the freshly-init'd config exactly
 		// once. Fields mirror what store.Init just wrote; SchemaVersion is set to 2
 		// so LoadConfig-based readers see the current schema even before SaveConfig.
-		if password == "" {
+		if interactive {
 			saltB64 := base64.StdEncoding.EncodeToString(salt)
 			cfg := &store.Config{
 				Salt:              saltB64,
@@ -84,6 +67,57 @@ var initCmd = &cobra.Command{
 
 		return nil
 	},
+}
+
+// resolveInitPassword resolves the initial master password using Obscuro's
+// standard non-backend precedence:
+//  1. --password / -p flag
+//  2. --password-file flag (file path, or "-" for stdin)
+//  3. OBSCURO_PASSWORD environment variable
+//  4. Interactive /dev/tty prompt with confirmation
+//
+// It returns the resolved password and whether it was obtained interactively.
+func resolveInitPassword() (string, bool, error) {
+	if password != "" {
+		if strings.TrimSpace(password) == "" {
+			return "", false, fmt.Errorf("password cannot be empty")
+		}
+		return password, false, nil
+	}
+
+	if passwordFile != "" {
+		pw, err := readSecretFile(passwordFile)
+		if err != nil {
+			return "", false, fmt.Errorf("reading password file: %w", err)
+		}
+		if strings.TrimSpace(pw) == "" {
+			return "", false, fmt.Errorf("password cannot be empty")
+		}
+		return pw, false, nil
+	}
+
+	if envPw := os.Getenv("OBSCURO_PASSWORD"); envPw != "" {
+		if strings.TrimSpace(envPw) == "" {
+			return "", false, fmt.Errorf("password cannot be empty")
+		}
+		return envPw, false, nil
+	}
+
+	pw1, err := promptPasswordFn("Enter master password: ")
+	if err != nil {
+		return "", true, err
+	}
+	if strings.TrimSpace(pw1) == "" {
+		return "", true, fmt.Errorf("password cannot be empty")
+	}
+	pw2, err := promptPasswordFn("Confirm master password: ")
+	if err != nil {
+		return "", true, err
+	}
+	if pw1 != pw2 {
+		return "", true, fmt.Errorf("passwords do not match")
+	}
+	return pw1, true, nil
 }
 
 // confirmKeychainStore prompts the user via TTY to confirm storing password in keychain.
