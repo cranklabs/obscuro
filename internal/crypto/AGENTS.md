@@ -18,7 +18,8 @@ Changing any of these breaks decryption of existing vaults. Add a versioned conf
 ## Wire format & AAD binding
 
 - **v2 (current write format):** `CiphertextVersionPrefix` (`"v2:"`) + `base64.StdEncoding(nonce ‖ ciphertext ‖ tag)`, sealed with non-nil canonical AAD.
-- **Legacy v1 (read-only backward compatibility):** unprefixed `base64.StdEncoding(nonce ‖ ciphertext ‖ tag)` (no `:`, since `:` is outside the standard base64 alphabet), sealed with `nil` AAD. Existing vaults decrypt transparently and upgrade to `"v2:"` lazily as keys are rewritten.
+- **Legacy v1 (read-only backward compatibility):** unprefixed `base64.StdEncoding(nonce ‖ ciphertext ‖ tag)` (no `:`, since `:` is outside the standard base64 alphabet), sealed with `nil` AAD. Existing vaults decrypt transparently and upgrade to `"v2:"` lazily as keys are rewritten or in bulk via `obscuro migrate`.
+- **Format classification (`ClassifyCiphertext`):** returns `CiphertextFormat` (`FormatLegacyV1` or `FormatV2`) using the same internal `parseCiphertext` helper as `decryptWithAAD` so version-prefix validation cannot drift between `obscuro migrate` and decryption.
 - **Strict no-fallback rule:** any ciphertext containing `:` is treated as versioned. Unknown version prefixes fail immediately (`unsupported ciphertext format version ... — upgrade obscuro`), and `"v2:"` ciphertexts **never** fall back to `nil` AAD on authentication failure. Stripping `"v2:"` from a v2 ciphertext fails GCM authentication because the tag covers the non-nil AAD.
 - The nonce is generated fresh per call from `crypto/rand`; **never reuse a nonce with the same key**.
 

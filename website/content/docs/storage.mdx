@@ -31,7 +31,7 @@ Everything is locked down by default:
 ```
 
 - `salt` — base64-encoded 16-byte random salt for Argon2id key derivation
-- `verification_token` — encrypted `"obscuro-verify"` token used to verify the master password before touching any secrets. New vaults write the `"v2:"` AAD-bound format using domain `"obscuro:v2:verify"`; legacy unprefixed v1 tokens continue to verify seamlessly.
+- `verification_token` — encrypted `"obscuro-verify"` token used to verify the master password before touching any secrets. New vaults write the `"v2:"` AAD-bound format using domain `"obscuro:v2:verify"`; legacy unprefixed v1 tokens continue to verify seamlessly and can be upgraded in place with [`obscuro migrate`](/docs/commands/migrate).
 - `schema_version` — config schema version (`2` when written by `obscuro auth store` or `obscuro auth clear`; omitted / `0` on pre-v2 vaults or freshly initialized vaults before a backend is configured). Writing `"v2:"` secret ciphertexts does **not** change `schema_version`.
 - `password_backend` — configured password storage backend: `"keychain"`, `"file"`, `"none"`, or omitted (`""`, treated as `"none"`). See [Configuration](/docs/configuration).
 
@@ -56,7 +56,7 @@ A flat key-value map sorted by key name.
 
 - **v1 (legacy):** unprefixed `<base64(12-byte-nonce || AES-256-GCM-ciphertext || 16-byte-tag)>` with empty (`nil`) AAD.
 
-Existing v1 ciphertexts continue to decrypt seamlessly on read. Whenever a key is written or updated (`set`, `edit`, `import`), Obscuro automatically writes it in `"v2:"` format without modifying `config.json`'s `schema_version` or requiring a bulk vault migration.
+Existing v1 ciphertexts continue to decrypt seamlessly on read. Whenever a key is written or updated (`set`, `edit`, `import`), Obscuro automatically writes it in `"v2:"` format without modifying `config.json`'s `schema_version`. To audit format status without a password or bulk-upgrade all legacy v1 secrets and `config.json`'s `verification_token` to `"v2:"`, run [`obscuro migrate`](/docs/commands/migrate).
 
 ### Namespaces
 
