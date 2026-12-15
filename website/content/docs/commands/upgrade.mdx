@@ -1,14 +1,52 @@
 ---
 title: obscuro upgrade
-description: Self-upgrade to the latest GitHub release
+description: Self-upgrade to the latest verified GitHub release
 ---
 
 ## Usage
 
 ```sh
-obscuro upgrade
+obscuro upgrade [flags]
 ```
 
-Downloads the latest release from GitHub and replaces your current binary.
+Downloads the latest prebuilt release binary from [`cranklabs/obscuro`](https://github.com/cranklabs/obscuro/releases) on GitHub, verifies its integrity, and atomically replaces your current executable.
 
-Set `OBSCURO_NO_UPDATE_CHECK=1` if you want to disable automatic update checks.
+## Verification Flow
+
+1. **Version check:** Queries GitHub Releases for `cranklabs/obscuro` (`releases/latest`). Exits cleanly if you are already on the latest version.
+2. **Changelog preview:** Displays release notes between your current version and the latest tag on stderr. Changelog fetches are non-fatal and never block an upgrade.
+3. **Download:** Fetches `obscuro-<tag>-<os>-<arch>[.exe]` (`linux`, `darwin`, `windows` × `amd64`, `arm64`) into a temporary directory.
+4. **SHA-256 checksum verification:** Downloads `checksums.txt` and verifies the downloaded binary's SHA-256 digest before touching the installed executable. Fails if the checksum mismatches or if `checksums.txt` cannot be downloaded (unless `--insecure-skip-checksum` / `OBSCURO_INSECURE_SKIP_CHECKSUM=1` is set).
+5. **Keyless Cosign signature verification (fail-closed):** Downloads `<asset>.sig` and `<asset>.pem` and, when `cosign` is in `PATH`, verifies them with `cosign verify-blob` against:
+   - Certificate identity: `https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main`
+   - OIDC issuer: `https://token.actions.githubusercontent.com`
+
+   Verification **fails closed** on:
+   - Invalid or mismatched cosign signatures
+   - Non-404 artifact download errors (network failures, 5xx, 403, etc.)
+   - Incomplete signature artifacts (only `.sig` or only `.pem` exists)
+
+   Obscuro falls back to SHA-256 verification alone **only** when both `.sig` and `.pem` return HTTP 404 (legacy releases) or when `cosign` is not installed on `PATH` — unless signature enforcement is opted into via `--require-signature` or `OBSCURO_REQUIRE_COSIGN=1`.
+
+6. **Atomic replacement:** Marks the verified binary executable (`0755`), writes a temporary file beside the resolved executable path, and atomically renames it into place.
+
+## Flags and Environment Variables
+
+| Flag / Environment Variable                                     | What it does                                                                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `--require-signature` / `OBSCURO_REQUIRE_COSIGN=1`              | Require keyless cosign verification; fail if `cosign` is missing from `PATH` or signature artifacts are unavailable.     |
+| `--insecure-skip-checksum` / `OBSCURO_INSECURE_SKIP_CHECKSUM=1` | Allow bypassing SHA-256 verification if `checksums.txt` fails to download (**unsafe** — only for emergency workarounds). |
+| `OBSCURO_NO_UPDATE_CHECK=1`                                     | Disable the automatic background update check that runs on other `obscuro` commands.                                     |
+
+## Examples
+
+```sh
+# Standard upgrade (SHA-256 + keyless cosign when cosign is installed)
+obscuro upgrade
+
+# Enforce cosign signature verification (fail if cosign or signatures are missing)
+obscuro upgrade --require-signature
+
+# Or enforce via environment variable
+OBSCURO_REQUIRE_COSIGN=1 obscuro upgrade
+```
