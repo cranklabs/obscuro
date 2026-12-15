@@ -53,9 +53,12 @@ func TestNamespaceSecretCommands(t *testing.T) {
 	if _, _, err := execCmd(t, "rm", "API_KEY", "-n", "production", "--password", testPassword); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err = execCmd(t, "list", "-n", "production")
-	if err != nil || out != "No secrets stored.\n" {
+	out, stderr, err := execCmd(t, "list", "-n", "production")
+	if err != nil || out != "" {
 		t.Fatalf("list after remove = %q, %v", out, err)
+	}
+	if !strings.Contains(stderr, "No secrets stored.") {
+		t.Fatalf("expected stderr hint after remove, got %q", stderr)
 	}
 	for _, ns := range []string{"default", "staging"} {
 		out, _, err := execCmd(t, "get", "API_KEY", "-n", ns, "--password", testPassword)

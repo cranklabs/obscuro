@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,9 +15,25 @@ import (
 )
 
 var (
-	authVerbose bool
-	authBackend string
+	authVerbose    bool
+	authBackend    string
+	authStatusJSON bool
 )
+
+type authStatusBackendReport struct {
+	Kind      BackendKind `json:"kind"`
+	Name      string      `json:"name"`
+	Available bool        `json:"available"`
+	Reason    string      `json:"reason"`
+	Verbose   *[]string   `json:"verbose,omitempty"`
+}
+
+type authStatusReport struct {
+	ConfiguredBackend string                    `json:"configured_backend"`
+	Backends          []authStatusBackendReport `json:"backends"`
+	SaltFingerprint   string                    `json:"salt_fingerprint"`
+	Repo              string                    `json:"repo"`
+}
 
 var authCmd = &cobra.Command{
 	Use:   "auth",
@@ -238,13 +255,55 @@ var authStatusCmd = &cobra.Command{
 			return err
 		}
 
+		root, err := store.RepoRoot()
+		if err != nil {
+			return err
+		}
+
 		backend := cfg.PasswordBackend
 		if backend == "" {
-			backend = "none"
+			backend = string(BackendNone)
 		}
-		fmt.Fprintf(Stdout, "Configured backend: %s\n", backend)
 
 		statuses := detectBackends(*cfg)
+
+		fingerprint := cfg.Salt
+		if len(fingerprint) > 8 {
+			fingerprint = fingerprint[:8]
+		}
+
+		if authStatusJSON {
+			backends := make([]authStatusBackendReport, 0, len(statuses))
+			for _, s := range statuses {
+				entry := authStatusBackendReport{
+					Kind:      s.Kind,
+					Name:      s.Name,
+					Available: s.Available,
+					Reason:    s.Reason,
+				}
+				if authVerbose {
+					lines := make([]string, len(s.Verbose))
+					copy(lines, s.Verbose)
+					entry.Verbose = &lines
+				}
+				backends = append(backends, entry)
+			}
+			report := authStatusReport{
+				ConfiguredBackend: backend,
+				Backends:          backends,
+				SaltFingerprint:   fingerprint,
+				Repo:              root,
+			}
+			enc := json.NewEncoder(Stdout)
+			enc.SetEscapeHTML(false)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(report); err != nil {
+				return fmt.Errorf("encoding auth status as JSON: %w", err)
+			}
+			return nil
+		}
+
+		fmt.Fprintf(Stdout, "Configured backend: %s\n", backend)
 		for _, s := range statuses {
 			mark := "✗"
 			if s.Available {
@@ -257,17 +316,7 @@ var authStatusCmd = &cobra.Command{
 				}
 			}
 		}
-
-		fingerprint := cfg.Salt
-		if len(fingerprint) > 8 {
-			fingerprint = fingerprint[:8]
-		}
 		fmt.Fprintf(Stdout, "Salt fingerprint: %s...\n", fingerprint)
-
-		root, err := store.RepoRoot()
-		if err != nil {
-			return err
-		}
 		fmt.Fprintf(Stdout, "Repo: %s\n", root)
 		return nil
 	},
@@ -276,6 +325,7 @@ var authStatusCmd = &cobra.Command{
 func init() {
 	authCmd.PersistentFlags().BoolVar(&authVerbose, "verbose", false, "show verbose backend diagnostics")
 	authStoreCmd.Flags().StringVar(&authBackend, "backend", "", "select backend non-interactively: keychain or file")
+	authStatusCmd.Flags().BoolVar(&authStatusJSON, "json", false, "output auth status as JSON")
 
 	authCmd.AddCommand(authStoreCmd)
 	authCmd.AddCommand(authClearCmd)

@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -431,4 +433,344 @@ func TestAuthStore_SwitchingBackends_DeletesPreviousCredential(t *testing.T) {
 			t.Fatal("expected previous keychain entry to be removed when switching to file")
 		}
 	})
+}
+
+func resetAuthStatusFlags() {
+	authStatusJSON = false
+	authVerbose = false
+	authBackend = ""
+	password = ""
+	passwordFile = ""
+	if f := authStatusCmd.Flags().Lookup("json"); f != nil {
+		f.Changed = false
+	}
+	if f := authCmd.PersistentFlags().Lookup("verbose"); f != nil {
+		f.Changed = false
+	}
+	if f := authStoreCmd.Flags().Lookup("backend"); f != nil {
+		f.Changed = false
+	}
+}
+
+func execAuthStatus(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	resetAuthStatusFlags()
+	return execCmd(t, args...)
+}
+
+func TestAuthStatusJSON_BeforeInit(t *testing.T) {
+	setup(t)
+	t.Cleanup(resetAuthStatusFlags)
+
+	stdout, _, err := execAuthStatus(t, "auth", "status", "--json")
+	if err == nil {
+		t.Fatal("expected error when vault is not initialized")
+	}
+	if !strings.Contains(err.Error(), "not initialized") {
+		t.Fatalf("expected 'not initialized' error, got %v", err)
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout on error, got %q", stdout)
+	}
+}
+
+func TestAuthStatusJSON_BackendsAndNonLeakage(t *testing.T) {
+	cases := []struct {
+		name             string
+		configureBackend string
+		wantConfigured   string
+		storeInKeychain  bool
+		storeInPwfile    bool
+		probes           []BackendStatus
+	}{
+		{
+			name:             "default_unset_reports_none",
+			configureBackend: "",
+			wantConfigured:   "none",
+			probes: []BackendStatus{
+				{
+					Kind:      BackendKeychain,
+					Name:      "OS keychain",
+					Available: false,
+					Reason:    "dbus session bus unreachable",
+					Verbose:   []string{"DBUS_SESSION_BUS_ADDRESS: ", "install gnome-keyring"},
+				},
+				{
+					Kind:      BackendFile,
+					Name:      "managed file",
+					Available: true,
+					Reason:    "ready — writes to /tmp/fake.pw",
+					Verbose:   []string{"resolved path: /tmp/fake.pw", "pwfile present: false"},
+				},
+			},
+		},
+		{
+			name:             "file_backend_configured",
+			configureBackend: "file",
+			wantConfigured:   "file",
+			storeInPwfile:    true,
+			probes: []BackendStatus{
+				{
+					Kind:      BackendKeychain,
+					Name:      "OS keychain",
+					Available: true,
+					Reason:    "ready",
+					Verbose:   []string{"DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/1000/bus"},
+				},
+				{
+					Kind:      BackendFile,
+					Name:      "managed file",
+					Available: true,
+					Reason:    "ready — writes to /tmp/vault.pw",
+					Verbose:   []string{"resolved path: /tmp/vault.pw", "pwfile present: true"},
+				},
+			},
+		},
+		{
+			name:             "keychain_backend_configured",
+			configureBackend: "keychain",
+			wantConfigured:   "keychain",
+			storeInKeychain:  true,
+			probes: []BackendStatus{
+				{
+					Kind:      BackendKeychain,
+					Name:      "OS keychain",
+					Available: true,
+					Reason:    "ready",
+					Verbose:   []string{"DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/1000/bus"},
+				},
+				{
+					Kind:      BackendFile,
+					Name:      "managed file",
+					Available: true,
+					Reason:    "ready",
+					Verbose:   nil,
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setup(t)
+			t.Cleanup(resetAuthStatusFlags)
+			useMockKeyring(t)
+			setIsolatedXDG(t)
+			initVault(t)
+
+			cfg, err := store.LoadConfig()
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if tc.configureBackend != "" {
+				cfg.PasswordBackend = tc.configureBackend
+				if err := store.SaveConfig(cfg); err != nil {
+					t.Fatalf("SaveConfig: %v", err)
+				}
+			}
+			if tc.storeInKeychain {
+				if err := keychain.Store(cfg.Salt, testPassword); err != nil {
+					t.Fatalf("keychain.Store: %v", err)
+				}
+			}
+			if tc.storeInPwfile {
+				if err := pwfile.Write(cfg.Salt, testPassword); err != nil {
+					t.Fatalf("pwfile.Write: %v", err)
+				}
+			}
+
+			withFakeBackendProbes(t, tc.probes)
+			// Passwordless: any prompt attempt must fail, and wrong env password must be ignored.
+			withFakePassword(t)
+			t.Setenv("OBSCURO_PASSWORD", "wrong-password-must-not-leak")
+
+			repoRoot, err := store.RepoRoot()
+			if err != nil {
+				t.Fatalf("RepoRoot: %v", err)
+			}
+
+			stdout, stderr, err := execAuthStatus(t, "auth", "status", "--json")
+			if err != nil {
+				t.Fatalf("auth status --json failed: %v\nstderr: %s", err, stderr)
+			}
+			if stderr != "" {
+				t.Fatalf("expected empty stderr for auth status --json, got %q", stderr)
+			}
+
+			// Verify raw JSON never leaks raw salt, verification token, or passwords.
+			for label, secret := range map[string]string{
+				"raw salt":           cfg.Salt,
+				"verification token": cfg.VerificationToken,
+				"master password":    testPassword,
+				"env password":       "wrong-password-must-not-leak",
+			} {
+				if strings.Contains(stdout, secret) {
+					t.Fatalf("auth status --json leaked %s in output: %s", label, stdout)
+				}
+			}
+
+			// Parse into generic map to assert exact keys and absence of "verbose" without --verbose.
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+				t.Fatalf("invalid JSON %q: %v", stdout, err)
+			}
+			for _, key := range []string{"configured_backend", "backends", "salt_fingerprint", "repo"} {
+				if _, ok := raw[key]; !ok {
+					t.Fatalf("missing top-level JSON key %q in %s", key, stdout)
+				}
+			}
+			rawBackends, ok := raw["backends"].([]any)
+			if !ok || len(rawBackends) != 2 {
+				t.Fatalf("expected 2 backends in JSON, got %#v", raw["backends"])
+			}
+			for i, rb := range rawBackends {
+				m, ok := rb.(map[string]any)
+				if !ok {
+					t.Fatalf("backend[%d] is not an object: %#v", i, rb)
+				}
+				if _, hasVerbose := m["verbose"]; hasVerbose {
+					t.Fatalf("backend[%d] unexpectedly included 'verbose' without --verbose: %s", i, stdout)
+				}
+			}
+
+			// Parse into typed report and assert every field.
+			var report authStatusReport
+			if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+				t.Fatalf("unmarshal authStatusReport: %v", err)
+			}
+			if report.ConfiguredBackend != tc.wantConfigured {
+				t.Fatalf("configured_backend = %q, want %q", report.ConfiguredBackend, tc.wantConfigured)
+			}
+			wantFingerprint := cfg.Salt[:8]
+			if report.SaltFingerprint != wantFingerprint {
+				t.Fatalf("salt_fingerprint = %q, want %q", report.SaltFingerprint, wantFingerprint)
+			}
+			if report.Repo != repoRoot {
+				t.Fatalf("repo = %q, want %q", report.Repo, repoRoot)
+			}
+			if len(report.Backends) != 2 {
+				t.Fatalf("len(backends) = %d, want 2", len(report.Backends))
+			}
+			for i, want := range tc.probes {
+				got := report.Backends[i]
+				if got.Kind != want.Kind || got.Name != want.Name || got.Available != want.Available || got.Reason != want.Reason {
+					t.Fatalf("backend[%d] = %+v, want kind=%q name=%q available=%t reason=%q", i, got, want.Kind, want.Name, want.Available, want.Reason)
+				}
+				if got.Verbose != nil {
+					t.Fatalf("backend[%d].Verbose = %v, want nil without --verbose", i, *got.Verbose)
+				}
+			}
+		})
+	}
+}
+
+func TestAuthStatusJSON_Verbose(t *testing.T) {
+	setup(t)
+	t.Cleanup(resetAuthStatusFlags)
+	useMockKeyring(t)
+	setIsolatedXDG(t)
+	initVault(t)
+
+	cfg, err := store.LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	cfg.PasswordBackend = "file"
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	if err := pwfile.Write(cfg.Salt, testPassword); err != nil {
+		t.Fatalf("pwfile.Write: %v", err)
+	}
+
+	// Probe 0 has populated verbose lines; probe 1 has nil verbose lines (must serialize as [], never null).
+	probes := []BackendStatus{
+		{
+			Kind:      BackendKeychain,
+			Name:      "OS keychain",
+			Available: false,
+			Reason:    "dbus session bus unreachable",
+			Verbose:   []string{"DBUS_SESSION_BUS_ADDRESS: ", "install gnome-keyring"},
+		},
+		{
+			Kind:      BackendFile,
+			Name:      "managed file",
+			Available: true,
+			Reason:    "ready",
+			Verbose:   nil,
+		},
+	}
+	withFakeBackendProbes(t, probes)
+	withFakePassword(t)
+
+	stdout, stderr, err := execAuthStatus(t, "auth", "status", "--json", "--verbose")
+	if err != nil {
+		t.Fatalf("auth status --json --verbose failed: %v\nstderr: %s", err, stderr)
+	}
+	if stderr != "" {
+		t.Fatalf("expected empty stderr, got %q", stderr)
+	}
+	if strings.Contains(stdout, cfg.Salt) || strings.Contains(stdout, testPassword) || strings.Contains(stdout, cfg.VerificationToken) {
+		t.Fatalf("auth status --json --verbose leaked sensitive material: %s", stdout)
+	}
+
+	// Confirm raw JSON includes "verbose" on both entries and uses [] (not null) for empty verbose.
+	var raw struct {
+		Backends []map[string]any `json:"backends"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatalf("invalid JSON %q: %v", stdout, err)
+	}
+	if len(raw.Backends) != 2 {
+		t.Fatalf("expected 2 backends, got %d", len(raw.Backends))
+	}
+	for i, b := range raw.Backends {
+		v, ok := b["verbose"]
+		if !ok {
+			t.Fatalf("backend[%d] missing 'verbose' key with --verbose: %s", i, stdout)
+		}
+		if v == nil {
+			t.Fatalf("backend[%d].verbose must be [] not null: %s", i, stdout)
+		}
+	}
+
+	var report authStatusReport
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+		t.Fatalf("unmarshal authStatusReport: %v", err)
+	}
+	if report.Backends[0].Verbose == nil || !reflect.DeepEqual(*report.Backends[0].Verbose, probes[0].Verbose) {
+		t.Fatalf("backend[0].verbose = %v, want %v", report.Backends[0].Verbose, probes[0].Verbose)
+	}
+	if report.Backends[1].Verbose == nil || len(*report.Backends[1].Verbose) != 0 {
+		t.Fatalf("backend[1].verbose = %v, want empty non-nil slice", report.Backends[1].Verbose)
+	}
+
+	// Real probes with mock keyring + isolated XDG also produce valid JSON and never leak secrets.
+	origProbes := backendProbesFn
+	backendProbesFn = defaultBackendProbes
+	t.Cleanup(func() { backendProbesFn = origProbes })
+
+	realOut, realErr, err := execAuthStatus(t, "auth", "status", "--json", "--verbose")
+	if err != nil {
+		t.Fatalf("auth status --json --verbose with real probes failed: %v\nstderr: %s", err, realErr)
+	}
+	if realErr != "" {
+		t.Fatalf("expected empty stderr with real probes, got %q", realErr)
+	}
+	if strings.Contains(realOut, cfg.Salt) || strings.Contains(realOut, testPassword) || strings.Contains(realOut, cfg.VerificationToken) {
+		t.Fatalf("real probe auth status --json --verbose leaked sensitive material: %s", realOut)
+	}
+	var realReport authStatusReport
+	if err := json.Unmarshal([]byte(realOut), &realReport); err != nil {
+		t.Fatalf("invalid JSON from real probes %q: %v", realOut, err)
+	}
+	if realReport.ConfiguredBackend != "file" || len(realReport.Backends) != 2 {
+		t.Fatalf("unexpected real probe report: %+v", realReport)
+	}
+	if realReport.Backends[0].Verbose == nil || len(*realReport.Backends[0].Verbose) == 0 {
+		t.Fatalf("expected keychain verbose diagnostics from real probe, got %v", realReport.Backends[0].Verbose)
+	}
+	if realReport.Backends[1].Verbose == nil || len(*realReport.Backends[1].Verbose) == 0 {
+		t.Fatalf("expected file verbose diagnostics from real probe, got %v", realReport.Backends[1].Verbose)
+	}
 }
