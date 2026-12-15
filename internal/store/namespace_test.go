@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -216,5 +217,128 @@ func TestNamespacesResolveFromSubdirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, namespacesDir, "production.json")); err != nil {
 		t.Fatalf("namespace not stored at repo root: %v", err)
+	}
+}
+
+func TestNamespaceExistsAndDelete(t *testing.T) {
+	setup(t)
+
+	// Uninitialized repo: default does not exist yet.
+	exists, err := NamespaceExists(DefaultNamespace)
+	if err != nil || exists {
+		t.Fatalf("NamespaceExists(default) pre-init = %v, %v; want false, nil", exists, err)
+	}
+
+	if err := Init([]byte("0123456789abcdef"), "token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSecrets(map[string]string{"DEFAULT_KEY": "def"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveNamespaceSecrets("production", map[string]string{"PROD_KEY": "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveNamespaceSecrets("staging", map[string]string{"STAGE_KEY": "stage"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Capture config.json, secrets.json, and staging.json bytes to verify isolation.
+	dir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgBefore, err := os.ReadFile(filepath.Join(dir, ConfigFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultBefore, err := os.ReadFile(filepath.Join(dir, SecretsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stagingBefore, err := os.ReadFile(filepath.Join(dir, namespacesDir, "staging.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for ns, want := range map[string]bool{
+		DefaultNamespace: true,
+		"production":     true,
+		"staging":        true,
+		"missing":        false,
+	} {
+		got, err := NamespaceExists(ns)
+		if err != nil || got != want {
+			t.Errorf("NamespaceExists(%q) = %v, %v; want %v, nil", ns, got, err, want)
+		}
+	}
+
+	// Reject invalid namespace names in both helpers.
+	for _, bad := range []string{"", "../outside", "Production", "con"} {
+		if _, err := NamespaceExists(bad); err == nil {
+			t.Errorf("NamespaceExists(%q) succeeded", bad)
+		}
+		if err := DeleteNamespace(bad); err == nil {
+			t.Errorf("DeleteNamespace(%q) succeeded", bad)
+		}
+	}
+
+	// Reject deleting default namespace.
+	if err := DeleteNamespace(DefaultNamespace); err == nil || !strings.Contains(err.Error(), "cannot delete the default namespace") {
+		t.Fatalf("DeleteNamespace(default) = %v; want default-rejection error", err)
+	}
+
+	// Missing namespace returns ErrNamespaceNotFound.
+	if err := DeleteNamespace("missing"); !errors.Is(err, ErrNamespaceNotFound) {
+		t.Fatalf("DeleteNamespace(missing) = %v; want ErrNamespaceNotFound", err)
+	}
+
+	// A directory named like a namespace file is not a valid namespace and must not be removed.
+	fakeDir := filepath.Join(dir, namespacesDir, "fakedir.json")
+	if err := os.Mkdir(fakeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := NamespaceExists("fakedir"); err != nil || exists {
+		t.Fatalf("NamespaceExists(fakedir) = %v, %v; want false, nil", exists, err)
+	}
+	if err := DeleteNamespace("fakedir"); !errors.Is(err, ErrNamespaceNotFound) {
+		t.Fatalf("DeleteNamespace(fakedir) = %v; want ErrNamespaceNotFound", err)
+	}
+	if info, err := os.Stat(fakeDir); err != nil || !info.IsDir() {
+		t.Fatalf("DeleteNamespace removed or altered unrelated directory: %v", err)
+	}
+
+	// Delete production cleanly.
+	if err := DeleteNamespace("production"); err != nil {
+		t.Fatalf("DeleteNamespace(production): %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, namespacesDir, "production.json")); !os.IsNotExist(err) {
+		t.Fatalf("production.json still exists after delete: %v", err)
+	}
+	if exists, err := NamespaceExists("production"); err != nil || exists {
+		t.Fatalf("NamespaceExists(production) after delete = %v, %v", exists, err)
+	}
+	// Deleting a second time returns ErrNamespaceNotFound.
+	if err := DeleteNamespace("production"); !errors.Is(err, ErrNamespaceNotFound) {
+		t.Fatalf("second DeleteNamespace(production) = %v; want ErrNamespaceNotFound", err)
+	}
+
+	names, err := ListNamespaces()
+	if err != nil || !reflect.DeepEqual(names, []string{DefaultNamespace, "staging"}) {
+		t.Fatalf("ListNamespaces after delete = %v, %v", names, err)
+	}
+
+	// Verify config.json, secrets.json, and staging.json are untouched.
+	for path, before := range map[string][]byte{
+		filepath.Join(dir, ConfigFile):                    cfgBefore,
+		filepath.Join(dir, SecretsFile):                   defaultBefore,
+		filepath.Join(dir, namespacesDir, "staging.json"): stagingBefore,
+	} {
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != string(before) {
+			t.Errorf("%s modified by DeleteNamespace", path)
+		}
 	}
 }
