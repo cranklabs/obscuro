@@ -1,6 +1,6 @@
 ---
 title: obscuro inject
-description: Replace __KEY__ placeholders in stdin with decrypted secrets
+description: Replace __KEY__ placeholders in stdin with decrypted secrets, or validate templates without a password
 ---
 
 ## Usage
@@ -17,14 +17,34 @@ Use `--namespace` / `-n` to select a [namespace](/docs/namespaces). Only that na
 
 | Flag / Environment Variable            | What it does                                                                                                                                                                       |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--check`                              | Validate that every `__KEY__` placeholder in stdin exists in the selected namespace without authenticating, decrypting values, or writing template output to stdout.               |
 | `--strict` / `OBSCURO_INJECT_STRICT=1` | Fail when any `__KEY__` placeholder cannot be resolved (default: warn on stderr and leave unresolved placeholders as-is). In strict mode, nothing is written to stdout on failure. |
 
 ```sh
+# Validate placeholders in CI or before deploy (no password required)
+obscuro inject -n production --check < input.yaml
+
+# Fail if any placeholder is missing when rendering
 obscuro inject -n production --strict < input.yaml
 
 # Equivalent via environment variable
 OBSCURO_INJECT_STRICT=1 obscuro inject -n production < input.yaml
 ```
+
+## Passwordless Template Validation (`--check`)
+
+Pass `--check` to verify that a template's placeholders all exist in the selected namespace before deployment:
+
+- **No password required:** reads only key names in the selected `-n` namespace (no fallback to `default` or other namespaces) and never decrypts any values.
+- **No template output:** stdout stays completely empty.
+- **Clear pass/fail reporting:**
+  - All referenced keys exist → exits `0` and writes `Verified: KEY1, KEY2` (sorted) to stderr.
+  - No placeholders in input → exits `0` and writes `No placeholders found.` to stderr.
+  - Any referenced keys are missing → exits non-zero with `unresolved placeholders: KEY1, KEY2` (sorted) on stderr.
+
+## Zero-Placeholder Passthrough
+
+In normal (non-`--check`) mode, if stdin contains no `__KEY__` placeholders at all, Obscuro **skips authentication and decryption completely**, prints `No secrets injected.` to stderr, and passes stdin through to stdout unchanged. This lets Helm post-renderer pipelines and template jobs run on secret-free charts without requiring vault credentials.
 
 ## Single-Pass Substitution
 

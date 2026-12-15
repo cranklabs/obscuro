@@ -1,0 +1,53 @@
+---
+title: obscuro mv
+description: Rename a secret or move it across namespaces with AAD-safe re-encryption
+---
+
+## Usage
+
+```sh
+obscuro mv <source-key> <dest-key> [flags]
+```
+
+Alias: `obscuro rename <source-key> <dest-key> [flags]`.
+
+Renames a secret within the selected [namespace](/docs/namespaces), or moves it into another namespace with `--to-namespace`.
+
+## Why Use `obscuro mv`
+
+Because `"v2:"` ciphertexts authenticate their `(namespace, key)` pair using GCM Additional Authenticated Data (AAD), manually renaming a key in JSON or copying a ciphertext into another namespace file causes decryption to fail.
+
+`obscuro mv` decrypts the secret in memory, re-encrypts it under the destination `(namespace, key)` in `"v2:"` AAD format, and removes the old key — without ever printing the plaintext value to stdout or stderr. Legacy unprefixed `v1` source secrets are automatically upgraded to `"v2:"` during the move.
+
+## Flags
+
+| Flag             | Short | Default                     | What it does                                            |
+| ---------------- | ----- | --------------------------- | ------------------------------------------------------- |
+| `--to-namespace` |       | source `-n` / `--namespace` | Destination namespace (created automatically if absent) |
+| `--force`        | `-f`  | `false`                     | Overwrite the destination key if it already exists      |
+
+Global flags `-n` / `--namespace` (source namespace, default `default`), `-p` / `--password`, and `--password-file` also apply.
+
+## Behavior and Safety
+
+- **No-op protection:** fails if the source and destination `(namespace, key)` are identical.
+- **Overwrite protection:** refuses to overwrite an existing destination key unless `--force` / `-f` is passed.
+- **Same-namespace rename:** persisted in a single atomic write to the namespace file.
+- **Cross-namespace move:** writes the destination namespace file atomically first before removing the key from the source namespace file, so a write failure never loses the secret.
+- **Status on stderr:** confirmation messages are printed to stderr; stdout remains empty.
+
+## Examples
+
+```sh
+# Rename a secret within the default namespace
+obscuro mv OLD_KEY NEW_KEY
+
+# Rename a secret in the staging namespace (using the rename alias)
+obscuro rename OLD_KEY NEW_KEY -n staging
+
+# Move a secret from default into production with the same key name
+obscuro mv DB_URL DB_URL --to-namespace production
+
+# Move and rename a secret from staging to production, overwriting any existing key
+obscuro mv API_KEY PROD_API_KEY -n staging --to-namespace production --force
+```

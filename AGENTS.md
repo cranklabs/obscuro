@@ -8,9 +8,9 @@ Go 1.27.5 CLI (`cobra`) that encrypts secrets (Argon2id + AES-256-GCM) into `.ob
 
 ```
 main.go              → 7-line entrypoint → cmd.Execute()
-cmd/                 → cobra commands (one file per verb) + helpers (import*.go, namespace.go, doctor.go,
-                       backend_detect.go, backend_tui.go, keychain_remediation.go, os_detect.go) + *_test.go
-                       (see cmd/AGENTS.md)
+cmd/                 → cobra commands (one file per verb, incl. mv.go, rekey.go, migrate.go) + helpers
+                       (completion.go, import*.go, namespace.go, doctor.go, backend_detect.go, backend_tui.go,
+                       keychain_remediation.go, os_detect.go) + *_test.go (see cmd/AGENTS.md)
 internal/crypto/     → Argon2id KDF + AES-256-GCM (see internal/crypto/AGENTS.md)
 internal/store/      → .obscuro/ I/O, namespace storage + git-repo-root detection (see internal/store/AGENTS.md)
 internal/keychain/   → thin wrapper around zalando/go-keyring; key=salt, service="obscuro"
@@ -71,15 +71,15 @@ Website is built by a separate workflow. release-please ignores commits that onl
 | -------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------- |
 | `cmd.Execute`                                | `cmd/root.go`               | Sole exported entrypoint from `main`; translates `exitErr` to explicit OS exit codes                |
 | `cmd.Stdout` (`io.Writer`)                   | `cmd/root.go`               | **Always write payload here, not `os.Stdout`** (tests)                                              |
-| `cmd.authenticate`                           | `cmd/root.go`               | Loads config, resolves key via password order, verifies token                                       |
+| `cmd.authenticate` / `authenticateWithConfig` / `authenticateAllowLegacy` | `cmd/root.go` | Loads config, resolves key via password order, verifies token under effective ciphertext policy (`authenticateAllowLegacy` exempts `migrate` under `OBSCURO_STRICT_V2=1`) |
 | `store.RepoRoot`                             | `internal/store/store.go`   | `git rev-parse`-cached; **all paths derive from this**                                              |
 | `store.ResetRoot`                            | `internal/store/store.go`   | Test-only; clears the `sync.Once`                                                                   |
-| `store.LoadNamespaceSecrets` / `Save...`     | `internal/store/namespace.go` | Per-namespace secret I/O (`default` → `secrets.json`, named → `namespaces/<name>.json`)           |
+| `store.LoadNamespaceSecrets` / `Save...` / `DeleteNamespace` | `internal/store/namespace.go` | Per-namespace secret I/O (`default` → `secrets.json`, named → `namespaces/<name>.json`)           |
 | `pwfile.Read` / `Write` / `Delete`           | `internal/pwfile/pwfile.go` | Atomic `0600` managed password-file backend (requires absolute config/home dir)                     |
 | `crypto.DeriveKey`                           | `internal/crypto/crypto.go` | Argon2id(t=3, mem=64MiB, lanes=4, 16-byte salt) → 32-byte key                                       |
-| `crypto.EncryptSecret` / `DecryptSecret`     | `internal/crypto/crypto.go` | AES-256-GCM `"v2:"` AAD-bound secret encryption (binds namespace + key; reads legacy unprefixed v1 ciphertexts for backward compatibility; `"v2:"` never falls back to `nil` AAD) |
+| `crypto.EncryptSecret` / `DecryptSecret` / `DecryptSecretWithPolicy` | `internal/crypto/crypto.go` | AES-256-GCM `"v2:"` AAD-bound secret encryption (binds namespace + key; `DecryptSecretWithPolicy` enforces `minVersion >= 2` with `ErrLegacyCiphertextRejected`; `"v2:"` never falls back to `nil` AAD) |
 | `crypto.ClassifyCiphertext`                  | `internal/crypto/crypto.go` | Classifies ciphertext wire format (`FormatLegacyV1` / `FormatV2`) via shared `parseCiphertext` helper; rejects unknown version prefixes |
-| `crypto.VerifyKey`                           | `internal/crypto/crypto.go` | Decrypts `verification_token` (`"obscuro:v2:verify"` AAD on v2 tokens, legacy unprefixed v1 fallback) to gate password |
+| `crypto.VerifyKey` / `VerifyKeyWithPolicy`   | `internal/crypto/crypto.go` | Decrypts `verification_token` (`"obscuro:v2:verify"` AAD on v2 tokens, optional legacy v1 fallback gated by `minVersion`) |
 
 ## Conventions
 
@@ -112,6 +112,7 @@ pnpm --dir website dev             # docs site (Next.js 16 — see website/AGENT
 
 ## Notes
 
-- `cmd/root.go` validates `--namespace` and fires a goroutine in `PersistentPreRunE` to check GitHub for a newer tag; result is consumed in `PersistentPostRun` with a 2 s timeout. Set `OBSCURO_NO_UPDATE_CHECK=1` in CI/scripts to skip.
-- `inject` scans stdin for `__([A-Z][A-Z0-9_]*)__` placeholders, decrypts only the referenced keys up-front (single password prompt), and performs single-pass substitution so substituted values containing `__OTHER__` are never re-scanned. Supports `--strict` / `OBSCURO_INJECT_STRICT=1`.
+- `cmd/root.go` validates `--namespace` (skipped on `completion` / `help`) and fires a goroutine in `PersistentPreRunE` to check GitHub for a newer tag when `shouldCheckForUpdate(cmd)` is true (automatically skipped on `OBSCURO_NO_UPDATE_CHECK=1`, truthy `CI`, non-TTY stderr, `dev` builds, completion commands, and `upgrade`/`version`/`help`/`run`/`inject`/`get`/`list`); result is consumed in `PersistentPostRun` with a 2 s timeout.
+- `inject` scans stdin for `__([A-Z][A-Z0-9_]*)__` placeholders, supports passwordless `--check` validation, skips authentication when zero placeholders exist, decrypts only referenced keys up-front, and performs single-pass substitution. Supports `--strict` / `OBSCURO_INJECT_STRICT=1`.
+- Strict v2 enforcement is controlled via `config.json` `min_ciphertext_version: 2` (`obscuro migrate --enforce-v2`) or `OBSCURO_STRICT_V2=1`; `obscuro migrate` remains exempt via `authenticateAllowLegacy()`.
 - Module path is `github.com/janklabs/obscuro` — keep `-ldflags -X` target in sync if it ever moves.

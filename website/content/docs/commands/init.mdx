@@ -6,38 +6,64 @@ description: Initialize an Obscuro vault in the current git repository
 ## Usage
 
 ```sh
-obscuro init
+obscuro init [flags]
 ```
 
 Sets up the `.obscuro/` directory at your git repo root.
 
+## Password Precedence and Headless CI Init
+
+`obscuro init` resolves the initial master password in this order:
+
+1. `-p` / `--password` flag
+2. `--password-file` flag (file path, or `-` for stdin; trailing newlines are trimmed)
+3. `OBSCURO_PASSWORD` environment variable
+4. Interactive terminal prompt with confirmation (`Enter master password:` and `Confirm master password:`)
+
+Empty or whitespace-only passwords are rejected.
+
+When the password is supplied non-interactively (via `--password`, `--password-file`, or `OBSCURO_PASSWORD`), `obscuro init` runs headlessly and **skips the interactive backend selector prompt**, making it work cleanly in CI pipelines and automated scripts without a TTY. You can configure a password backend later with `obscuro auth store --backend=<keychain|file>`.
+
 ## What Happens
 
-1. You pick a master password (with confirmation)
-2. Obscuro generates a random salt
-3. Derives a key using Argon2id
-4. Encrypts a verification token (`"obscuro-verify"`)
-5. Writes `.obscuro/config.json` with the salt and token
+1. Resolves the master password (or prompts interactively with confirmation)
+2. Generates a random 16-byte Argon2id salt
+3. Derives a 256-bit key using Argon2id
+4. Encrypts a `"v2:"` AAD-bound verification token (`"obscuro-verify"`)
+5. Writes `.obscuro/config.json` with the salt and verification token
 6. Creates an empty `.obscuro/secrets.json`
-7. Asks if you'd like to save the password in your OS keychain
-
-The offer now launches the full backend selector, letting you choose between the OS keychain and a managed password file at `~/.config/obscuro/vaults/<hash>.pw`. You can also skip and run `obscuro auth store` later to set or change your backend.
+7. For interactive runs only, asks if you'd like to store the password via the backend selector (OS keychain or managed password file at `~/.config/obscuro/vaults/<hash>.pw`). You can also skip and run `obscuro auth store` later.
 
 ## Files Created
 
-- `.obscuro/config.json` — salt + verification token (mode 0600)
-- `.obscuro/secrets.json` — where your secrets go (mode 0600)
-- `.obscuro/` directory (mode 0700)
+- `.obscuro/config.json` — salt + verification token (mode `0600`)
+- `.obscuro/secrets.json` — where your `default` namespace secrets go (mode `0600`)
+- `.obscuro/` directory (mode `0700`)
 
-## Example
+## Examples
+
+### Interactive Initialization
 
 ```sh
 $ obscuro init
 Enter master password:
 Confirm master password:
-Vault initialized at .obscuro/
-Store password for future use? [Y/n]: Y
+Initialized .obscuro.
+Store password for future use? [Y/n] Y
 [Use ↑/↓ to navigate, enter to select]
   [✓] OS keychain — ready
   [✓] managed file — ready — writes to ~/.config/obscuro/vaults/a1b2c3d4.pw
+```
+
+### Headless / CI Initialization
+
+```sh
+# From a password file
+obscuro init --password-file /run/secrets/vault-master-pw
+
+# From stdin
+printf '%s\n' "$VAULT_MASTER_PW" | obscuro init --password-file -
+
+# From environment variable
+OBSCURO_PASSWORD="$VAULT_MASTER_PW" obscuro init
 ```

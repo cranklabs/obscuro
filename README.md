@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/cranklabs/obscuro/actions/workflows/ci.yml/badge.svg)](https://github.com/cranklabs/obscuro/actions/workflows/ci.yml)
 
-Encrypted secrets in your repository that AI coding agents can use without reading them. Obscuro encrypts values with a password-derived key (Argon2id + AES-256-GCM) and stores them in `.obscuro/` at the git root. Agents (and people, and CI) can list secret names, run commands with secrets in the environment, and inject them into templates, without the decrypted values passing through their context, logs, or commits.
+Encrypted secrets in your repository that AI coding agents can use without reading them. Obscuro encrypts values with a password-derived key (Argon2id + AES-256-GCM with `"v2:"` AAD binding) and stores them in `.obscuro/` at the git root. Agents (and people, and CI) can list secret names, validate templates, run commands with secrets in the environment, and inject them into templates, without the decrypted values passing through their context, logs, or commits.
 
 **Docs:** <https://cranklabs.github.io/obscuro/> · **Agent guide:** <https://cranklabs.github.io/obscuro/docs/agents> ([plain Markdown](https://cranklabs.github.io/obscuro/agents.md))
 
 ## Why agents
 
-- **Values stay out of context.** `obscuro list` and `obscuro namespace list` show names without a password. `obscuro run -- CMD` and `obscuro inject` hand secrets directly to a process or deploy tool.
+- **Values stay out of context.** `obscuro list --json`, `obscuro namespace list --json`, `obscuro auth status --json`, and `obscuro inject --check` inspect metadata without a password. `obscuro run -- CMD` and `obscuro inject` hand secrets directly to a process or deploy tool.
 - **Non-interactive.** With the master password in your OS keychain (or a managed password file), every command works in an agent shell that has no terminal.
 - **Safe to diff and commit.** The vault is ciphertext, so agent commits and code review never contain plaintext.
-- **Generated secrets stay hidden.** `openssl rand -base64 32 | obscuro set SESSION_SECRET --value-file -` stores a new value without displaying it.
+- **Generated secrets stay hidden.** `obscuro set SESSION_SECRET --generate` creates a cryptographically random value in-process and stores it without displaying plaintext.
 
 You keep the master password and set external secrets yourself; agents work with names. Point your agent at the guide, for example from your repository's `AGENTS.md`:
 
@@ -38,7 +38,7 @@ To install a specific version or to a custom directory:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
-  OBSCURO_VERSION=v1.7.11 OBSCURO_INSTALL_DIR=/usr/local/bin bash
+  OBSCURO_VERSION=v1.16.0 OBSCURO_INSTALL_DIR=/usr/local/bin bash
 ```
 
 > **UNSAFE opt-out:** Setting `OBSCURO_INSECURE_SKIP_CHECKSUM=1` causes the installer to skip SHA-256 verification of the downloaded binary. This defeats the integrity check that protects you from tampered downloads or a compromised mirror. Don't use it unless you have a specific reason (for example, debugging the installer itself), and never use it in CI or production setups.
@@ -48,13 +48,13 @@ curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | 
 Grab the appropriate archive from [Releases](https://github.com/cranklabs/obscuro/releases/latest), verify it against `checksums.txt`, then move it onto your `PATH`:
 
 ```bash
-mv obscuro-v1.7.11-linux-amd64 ~/.local/bin/obscuro
+mv obscuro-v1.16.0-linux-amd64 ~/.local/bin/obscuro
 chmod +x ~/.local/bin/obscuro
 ```
 
 ### From source
 
-Requires [Go 1.21+](https://go.dev/dl).
+Requires [Go 1.27.5+](https://go.dev/dl).
 
 ```bash
 git clone https://github.com/cranklabs/obscuro.git
@@ -69,9 +69,9 @@ mv obscuro ~/.local/bin/  # or anywhere on your PATH
 # Initialize with a master password
 obscuro init
 
-# Store secrets
+# Store or generate secrets
 obscuro set API_KEY
-obscuro set DB_PASS
+obscuro set DB_PASS --generate
 
 # List all secret names (no password needed)
 obscuro list
@@ -96,23 +96,30 @@ No migration or re-initialization is needed.
 obscuro set API_KEY --namespace production
 obscuro set API_KEY -n staging
 obscuro get API_KEY -n production
-obscuro list -n production
+obscuro list -n production --json
+obscuro mv API_KEY PROD_API_KEY -n staging --to-namespace production
 obscuro import secrets.env -n production --on-conflict=skip
-obscuro namespace list
+obscuro namespace list --json
+obscuro namespace delete old-staging
 ```
 
-`set`, `get`, `edit`, `remove` (and `rm`), `list`, `import`, `inject`, and `run` operate
-only on the selected namespace. The same key can have different values in each
-namespace. Named namespaces are created on the first successful `set` or `import`;
-reading an absent namespace treats it as empty and does not create files.
-`obscuro namespace list` lists persisted namespaces plus `default`, sorted,
-without requiring a password. Empty namespaces remain listed after their last
-secret is removed.
+`set`, `get`, `edit`, `mv` (and `rename`), `remove` (and `rm`), `list`, `import`,
+`inject`, and `run` operate only on the selected namespace (and `migrate` accepts
+`-n` for single-namespace upgrades). The same key can have different values in
+each namespace. Named namespaces are created on the first successful `set`,
+`import`, or `mv --to-namespace`; reading an absent namespace treats it as empty
+and does not create files. `obscuro namespace list` (with optional `--json`)
+lists persisted namespaces plus `default`, sorted, without requiring a password.
+Use `obscuro namespace delete NAME` (aliases `rm` / `remove`, with `--force` /
+`-f` for non-empty namespaces) to remove a named namespace after authenticating;
+`default` cannot be deleted.
 
-`inject` never falls back to `default` or another namespace. Use `--strict` to
-fail if a placeholder is missing from the selected namespace:
+`inject` never falls back to `default` or another namespace. Use `--check` to
+validate placeholders without a password, and `--strict` to fail if a placeholder
+is missing from the selected namespace:
 
 ```bash
+obscuro inject -n production --check < manifest.yaml
 obscuro inject -n production --strict < manifest.yaml
 helm install myrelease ./chart --post-renderer obscuro \
   --post-renderer-args inject \
@@ -123,7 +130,8 @@ helm install myrelease ./chart --post-renderer obscuro \
 Names must be 1–63 lowercase letters, digits, hyphens, or underscores, starting
 with a letter or digit. Windows-reserved filenames (such as `con`, `nul`, `com1`,
 or `lpt1`) are rejected on all platforms for portability. Selection is per
-invocation; there is no saved active namespace. `init` and `auth` remain vault-wide.
+invocation; there is no saved active namespace. `init`, `auth`, and `rekey`
+remain vault-wide.
 
 > **Security note:** Namespaces are organizational groups, not access-control
 > boundaries. Anyone with the master password can decrypt every namespace.
@@ -131,15 +139,26 @@ invocation; there is no saved active namespace. `init` and `auth` remain vault-w
 
 ### `obscuro init`
 
-Creates the `.obscuro/` directory and sets up encryption. Prompts for a master password (with confirmation).
+Creates the `.obscuro/` directory and sets up encryption. Prompts for a master password (with confirmation) and offers the interactive backend selector (`keychain` or managed `file`).
+
+For headless CI initialization, provide the password via `--password`, `--password-file` (path or `-` for stdin), or `OBSCURO_PASSWORD` — Obscuro uses that password directly and skips the interactive backend selector:
+
+```bash
+obscuro init --password-file /run/secrets/vault-pw
+OBSCURO_PASSWORD="$VAULT_PW" obscuro init
+```
 
 ### `obscuro set KEY`
 
-Encrypts and stores a secret. Prompts for the value interactively.
+Encrypts and stores a secret in `"v2:"` AAD format. Prompts interactively by default, reads from `--value` / `--value-file`, or generates a cryptographically random secret in-process with `--generate` (without printing plaintext):
 
 ```bash
 obscuro set API_KEY
-# or non-interactively (from files)
+# Generate a 32-byte URL-safe base64 secret in-process (zero plaintext output)
+obscuro set SESSION_SECRET --generate
+# Customize entropy (1..4096 bytes) and encoding (base64url, base64, hex, alphanumeric)
+obscuro set DB_PASS -n production --generate --bytes 32 --format alphanumeric
+# Or supply non-interactively from files
 obscuro set API_KEY --password-file ./pw.txt --value-file ./secret.txt
 ```
 
@@ -161,6 +180,16 @@ obscuro edit API_KEY
 
 > **Security note:** The decrypted value is written to a temporary file while the editor is open. Editor swap, undo, or backup files (`.swp`, `~`, etc.) may create additional copies on disk. The temp file is deleted when the command exits and is created with restrictive permissions, but this is a defense-in-depth measure, not a forensic guarantee. Avoid editing secrets on shared or untrusted hosts.
 
+### `obscuro mv <source-key> <dest-key>`
+
+Renames a secret within the selected namespace or moves it to another namespace with `--to-namespace` (aliased as `obscuro rename`). Because `"v2:"` ciphertexts authenticate their `(namespace, key)` pair via GCM AAD, `mv` decrypts and re-encrypts in memory under the destination `(namespace, key)` without printing plaintext, and upgrades legacy `v1` sources to `"v2:"`. Pass `--force` / `-f` to overwrite an existing destination key.
+
+```bash
+obscuro mv OLD_KEY NEW_KEY
+obscuro rename OLD_KEY NEW_KEY -n staging
+obscuro mv API_KEY PROD_API_KEY -n staging --to-namespace production --force
+```
+
 ### `obscuro remove KEY`
 
 Removes a secret from the vault. Aliased as `obscuro rm`. Requires authentication so a casual reader cannot delete entries.
@@ -172,22 +201,25 @@ obscuro rm DB_PASS
 
 ### `obscuro list`
 
-Lists stored secret names in the selected namespace. **No password is required**, by design. `list` is meant for use in scripts, CI, and shell completion.
+Lists stored secret names in the selected namespace. **No password is required**, by design. Pass `--json` to emit a sorted JSON array (`[]` when empty). In plain-text mode, an empty namespace produces empty stdout (script-safe) and writes `No secrets stored.` to stderr.
 
-> **Metadata leakage:** Secret *names* are stored as plaintext keys in `.obscuro/secrets.json` and are visible to anyone with read access to the repository, with no password needed. Only the *values* are encrypted. Don't put sensitive information (customer names, internal hostnames, ticket numbers) in secret names. Treat them as public.
+> **Metadata leakage:** Secret *names* are stored as plaintext keys in `.obscuro/secrets.json` (and `.obscuro/namespaces/<name>.json`) and are visible to anyone with read access to the repository, with no password needed. Only the *values* are encrypted. Don't put sensitive information (customer names, internal hostnames, ticket numbers) in secret names. Treat them as public.
 
 ### `obscuro inject`
 
-Reads stdin, replaces all `__KEY__` placeholders with decrypted values, writes to stdout.
+Reads stdin, replaces all `__KEY__` placeholders with decrypted values in a single pass, and writes to stdout. If stdin contains no `__KEY__` placeholders, authentication and decryption are skipped and stdin is passed through unchanged.
 
 ```bash
 echo "token: __API_KEY__" | obscuro inject --password mypass
 # Output: token: my-secret
 ```
 
-By default, placeholders that don't match a stored secret are left in place and a warning is printed to stderr. Pass `--strict` (or set `OBSCURO_INJECT_STRICT=1`) to make `inject` fail with a non-zero exit code if any `__KEY__` placeholder in the input has no matching secret. Useful in CI to catch typos before they reach a cluster.
+Pass `--check` to validate that every `__KEY__` placeholder exists in the selected namespace **without a password, decryption, or stdout output** (exits non-zero with sorted missing key names on stderr if any are absent).
+
+By default, live `inject` leaves unmatched placeholders in place and prints a warning to stderr. Pass `--strict` (or set `OBSCURO_INJECT_STRICT=1`) to fail with a non-zero exit code and empty stdout if any placeholder cannot be resolved:
 
 ```bash
+obscuro inject --check -n production < manifest.yaml
 obscuro inject --strict < manifest.yaml > rendered.yaml
 OBSCURO_INJECT_STRICT=1 helm install myrelease ./chart --post-renderer obscuro --post-renderer-args inject
 ```
@@ -207,27 +239,30 @@ Reference the variable in your Compose file with `${DB_PASSWORD}` or
 `${DB_PASSWORD:?DB_PASSWORD is required}`. Unlike `inject`, `run` does not replace
 `__KEY__` placeholders.
 
-- Secrets override matching variables in the inherited environment, only for the
-  child command and its descendants. Your shell's environment is unchanged.
+- `OBSCURO_PASSWORD` is stripped automatically from the child environment so the
+  vault master password is not exposed to child processes.
+- Secrets override matching variables in the inherited environment by default;
+  pass `--no-override` to keep existing inherited environment variables instead.
 - Without `-n`, only `default` is loaded; namespaces never inherit other secrets.
 - The command runs in the current directory with stdin, stdout, stderr, and its
-  exit code passed through. Put Obscuro flags before `--` and child flags after it.
+  exact exit status passed through cleanly (without a duplicate Obscuro error
+  line). Put Obscuro flags before `--` and child flags after it.
 - No shell is started implicitly. Use `sh -c '...'` explicitly for shell syntax.
 
 Run only trusted commands: they can read, log, or persist their environment.
 Obscuro itself does not write decrypted values to disk.
 
-### obscuro import
+### `obscuro import`
 
 Bulk-imports secrets from a `.env` file into the vault.
 
-```
+```bash
 obscuro import FILE
 ```
 
 Parses `FILE`, counts how many keys are new versus already present in the vault, and prints:
 
-```
+```text
 Found N new secrets and M pre-existing secrets in FILE.
 ```
 
@@ -244,7 +279,7 @@ When no pre-existing keys are found, the picker collapses to two options:
 
 After the selection runs, it prints:
 
-```
+```text
 Import complete: X added, Y overwritten, Z skipped.
 ```
 
@@ -280,20 +315,37 @@ OBSCURO_PASSWORD=mypassword obscuro import secrets.env --on-conflict=skip
 
 ### `obscuro migrate`
 
-Upgrades legacy v1 ciphertexts to the v2 AAD format, binding each secret to its namespace and key name and upgrading `config.json`'s verification token.
+Upgrades legacy `v1` ciphertexts to the authenticated `"v2:"` AAD format, binding each secret to its namespace and key name and upgrading `config.json`'s verification token.
 
 ```bash
 # Audit vault format without a password or writing files
 obscuro migrate --dry-run
 
-# Migrate the entire vault (config.json, default, and all named namespaces)
-obscuro migrate
+# CI gate: JSON report + exit code 2 if any legacy v1 entries remain
+obscuro migrate --dry-run --json --exit-code
+
+# Migrate the entire vault and permanently enforce strict v2-only reads
+obscuro migrate --enforce-v2
 
 # Migrate a single namespace only (leaves config.json and other namespaces untouched)
 obscuro migrate -n production
 ```
 
-Live migration validates and re-encrypts all legacy entries in memory before writing any file. Already-v2 entries are preserved untouched (zero nonce churn), and re-running `obscuro migrate` on an up-to-date vault modifies no files.
+- `--enforce-v2` (vault-wide live runs only) persists `min_ciphertext_version: 2` in `.obscuro/config.json` after upgrading all entries, permanently rejecting legacy `v1` ciphertexts on future reads. Set `OBSCURO_STRICT_V2=1` to enforce strict v2-only mode from the environment (`obscuro migrate` remains exempt so legacy vaults can still be upgraded).
+- Live migration validates and re-encrypts all legacy entries in memory before writing any file. Already-v2 entries are preserved untouched (zero nonce churn), and re-running `obscuro migrate` on an up-to-date vault modifies no files.
+
+### `obscuro rekey`
+
+Rotates the vault's master password and generates a fresh random 16-byte Argon2id salt, re-encrypting `verification_token` and every secret across all namespaces into `"v2:"` AAD format (invalidating historical Git ciphertexts encrypted under the previous key). Operates vault-wide only (rejects `-n`) and automatically syncs stored credentials in your configured `keychain` or managed `file` backend.
+
+```bash
+# Interactive rotation with double confirmation
+obscuro rekey
+
+# Non-interactive rotation via files or environment variables
+obscuro rekey --password-file old.pw --new-password-file new.pw
+OBSCURO_PASSWORD="$OLD_PW" OBSCURO_NEW_PASSWORD="$NEW_PW" obscuro rekey
+```
 
 ### `obscuro version`
 
@@ -301,26 +353,42 @@ Prints the current version.
 
 ```bash
 obscuro version
-# Output: obscuro v1.2.0
+# Output: obscuro v1.16.0
 ```
 
 ### `obscuro upgrade`
 
-Upgrades to the latest release. Downloads the matching prebuilt binary from GitHub, verifies its SHA-256 checksum, and atomically replaces the current binary. No Go toolchain required.
+Upgrades to the latest release. Downloads the matching prebuilt binary from GitHub, verifies its SHA-256 checksum and keyless [cosign](https://github.com/sigstore/cosign) signature (when `cosign` is on `PATH`, failing closed on invalid signatures or download errors), and atomically replaces the current binary. Pass `--require-signature` (or `OBSCURO_REQUIRE_COSIGN=1`) to require cosign verification. No Go toolchain required.
 
 ```bash
 obscuro upgrade
+obscuro upgrade --require-signature
 ```
 
 ### `obscuro auth`
 
-Manage OS keychain password storage.
+Manage stored master password across the OS keychain (`keychain`) and managed password-file (`file`) backends.
 
 ```bash
-obscuro auth store    # Verify and store password in OS keychain
-obscuro auth clear    # Remove password from keychain
-obscuro auth status   # Check if keychain has a stored password
+obscuro auth doctor             # Probe available backends with verbose diagnostics (works pre-init)
+obscuro auth store              # Interactive backend picker (or --backend=keychain|file)
+obscuro auth clear              # Remove stored password from both backends and reset config
+obscuro auth status             # Check configured backend and availability (no password needed)
+obscuro auth status --json      # Machine-readable JSON status (add --verbose for diagnostics)
 ```
+
+### Shell completions
+
+Generate completion scripts for Bash, Zsh, Fish, or PowerShell:
+
+```bash
+source <(obscuro completion bash)          # Bash
+source <(obscuro completion zsh)           # Zsh
+obscuro completion fish | source           # Fish
+obscuro completion powershell | Out-String | Invoke-Expression  # PowerShell
+```
+
+Dynamic completions are completely passwordless (never prompt or decrypt) and complete vault namespaces (`-n`, `--to-namespace`, `namespace delete`), secret key names (`get`, `set`, `edit`, `remove`, `mv`), and enum flags (`--backend`, `--on-conflict`, `--format`).
 
 ### Flags
 
@@ -328,12 +396,27 @@ obscuro auth status   # Check if keychain has a stored password
 |------|-------|-------|-------------|
 | `--password` | `-p` | All commands | Master password (skips interactive prompt) |
 | `--password-file` | | All commands | Read master password from file (use `-` for stdin) |
-| `--namespace` | `-n` | Secret commands | Select a secret namespace (default: `default`) |
-| `--value` | | `set` only | Secret value (skips interactive prompt) |
-| `--value-file` | | `set` only | Read secret value from file (use `-` for stdin) |
-| `--dry-run` | | `migrate` only | Inspect vault format without decrypting, prompting, or writing files |
+| `--namespace` | `-n` | Secret commands & `migrate` | Select a secret namespace (default: `default`) |
+| `--value` | | `set` | Secret value (skips interactive prompt) |
+| `--value-file` | | `set` | Read secret value from file (use `-` for stdin) |
+| `--generate` | | `set` | Generate a cryptographically random secret in-process (zero plaintext output) |
+| `--bytes` | | `set` | Entropy in bytes for `--generate` (`1`–`4096`, default `32`) |
+| `--format` | | `set` | Encoding for `--generate`: `base64url`, `base64`, `hex`, `alphanumeric` |
+| `--to-namespace` | | `mv` | Destination namespace for cross-namespace moves |
+| `--force` | `-f` | `mv`, `namespace delete` | Overwrite existing destination key or delete non-empty namespace |
+| `--check` | | `inject` | Passwordless placeholder validation without decryption or stdout output |
+| `--strict` | | `inject` | Fail on unresolved `__KEY__` placeholders (`OBSCURO_INJECT_STRICT=1`) |
+| `--no-override` | | `run` | Keep existing inherited environment variables over matching vault secrets |
+| `--json` | | `list`, `namespace list`, `auth status`, `migrate` | Emit machine-readable JSON output to stdout |
+| `--dry-run` | | `migrate` | Inspect vault format without decrypting, prompting, or writing files |
+| `--exit-code` | | `migrate` | Exit with status `2` when legacy `v1` entries remain |
+| `--enforce-v2` | | `migrate` | Persist `min_ciphertext_version: 2` in `config.json` (vault-wide live runs) |
+| `--new-password` | | `rekey` | New master password inline (visible in process list) |
+| `--new-password-file` | | `rekey` | Read new master password from file (or `-` for stdin) |
+| `--backend` | | `auth store` | Select backend non-interactively (`keychain` or `file`) |
+| `--require-signature` | | `upgrade` | Require keyless cosign signature verification (`OBSCURO_REQUIRE_COSIGN=1`) |
 
-> **Security note:** `--password` and `--value` pass secrets as command-line arguments, which are visible to other users on the system via `ps` or `/proc`. Prefer `--password-file`, `--value-file`, the OS keychain, or the `OBSCURO_PASSWORD` environment variable on shared systems.
+> **Security note:** `--password`, `--new-password`, and `--value` pass secrets as command-line arguments, which are visible to other users on the system via `ps` or `/proc`. Prefer `--password-file`, `--new-password-file`, `--value-file`, `--generate`, a stored backend (`keychain`/`file`), or environment variables on shared systems.
 
 ## Password resolution
 
@@ -341,13 +424,16 @@ The master password is resolved in this order:
 
 1. `--password` / `-p` flag
 2. `--password-file` flag (reads from file, or stdin with `-`)
-3. OS keychain (macOS Keychain, Linux Secret Service)
+3. Configured backend from `.obscuro/config.json` (`password_backend`):
+   - `keychain` — OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager)
+   - `file` — managed mode `0600` password file (`${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` on Unix/macOS, `%APPDATA%\obscuro\vaults\<hash>.pw` on Windows)
+   - `none` / unset — skipped
 4. `OBSCURO_PASSWORD` environment variable
 5. Interactive terminal prompt
 
-During `obscuro init`, you'll be asked to store the password in the OS keychain. Once stored, all subsequent commands (including `inject` as a Helm post-renderer) authenticate automatically with no flags, env vars, or prompts needed.
+During interactive `obscuro init`, you'll be asked to store the password via the backend selector (`keychain` or managed `file`). Once stored, all subsequent commands (including `inject` as a Helm post-renderer) authenticate automatically with no flags, env vars, or prompts needed.
 
-For CI/headless environments where no keychain is available, use the environment variable:
+For CI/headless environments where no stored backend is configured, use the environment variable or `--password-file`:
 
 ```bash
 export OBSCURO_PASSWORD=mypassword
@@ -380,17 +466,18 @@ helm install myrelease ./chart --post-renderer obscuro --post-renderer-args inje
 
 The vault files in `.obscuro/` are safe to commit:
 
-- **`config.json`** — Argon2id salt and a verification token. The salt is not secret.
-- **`secrets.json`** — The default namespace; all values are AES-256-GCM encrypted with random nonces.
+- **`config.json`** — Argon2id salt, `"v2:"` verification token, and optional vault policy/backend metadata (`schema_version`, `password_backend`, `min_ciphertext_version`). None of these fields contain secret values.
+- **`secrets.json`** — The `default` namespace; all values are AES-256-GCM encrypted in `"v2:"` AAD format with random nonces.
 - **`namespaces/<name>.json`** — Named namespaces, using the same encrypted flat-map format and master password.
 
 ## How it works
 
-1. **`init`** generates a random salt and derives a 256-bit key from your password using Argon2id. A verification token (encrypted known string) is stored so future commands can check if the password is correct.
-2. **`set`** derives the key, verifies it, then encrypts the value with AES-256-GCM using a random nonce. The nonce is prepended to the ciphertext and stored as base64.
-3. **`get`** / **`inject`** derive the key, verify it, then decrypt.
+1. **`init`** generates a random 16-byte salt and derives a 256-bit key from your password using Argon2id. A `"v2:"` AAD-bound verification token (encrypted known string under domain `"obscuro:v2:verify"`) is stored so future commands can verify the password before touching secrets.
+2. **`set` / `edit` / `import` / `mv`** derive the key, verify it, then encrypt values with AES-256-GCM using a fresh 12-byte random nonce and canonical length-prefixed AAD binding `(namespace, key)`. Each entry is stored as `"v2:<base64(nonce || ciphertext || tag)>"`.
+3. **`get` / `inject` / `run`** derive the key, verify it, and decrypt while authenticating the `(namespace, key)` AAD (and enforcing `min_ciphertext_version: 2` / `OBSCURO_STRICT_V2=1` when enabled).
+4. **`rekey`** rotates the master password and salt vault-wide, re-encrypting every namespace and `verification_token` in `"v2:"` format and syncing the configured password backend.
 
-Identical values produce different ciphertexts each time due to random nonces.
+Identical values produce different ciphertexts each time due to random nonces, and swapping a `"v2:"` ciphertext to another key or namespace fails GCM authentication.
 
 ## Releases
 

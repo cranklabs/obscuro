@@ -6,7 +6,7 @@ description: List secret key names in the selected namespace
 ## Usage
 
 ```sh
-obscuro list
+obscuro list [flags]
 ```
 
 Prints secret key names in the selected namespace in alphabetical order. No
@@ -16,11 +16,33 @@ Use `obscuro list -n production` to select a [namespace](/docs/namespaces).
 Without `-n`, only the `default` namespace is listed. To list namespace names,
 run `obscuro namespace list`.
 
-## Example
+## Flags
+
+| Flag     | Default | What it does                                           |
+| -------- | ------- | ------------------------------------------------------ |
+| `--json` | `false` | Output sorted secret key names as a compact JSON array |
+
+## Script-Safe Output
+
+- **Empty namespaces (plain text):** stdout is completely empty (0 bytes) and
+  the human hint `No secrets stored.` is written to **stderr**. Pipelines like
+  `obscuro list | wc -l` return `0` and loops never mistake the hint for a key
+  name.
+- **JSON mode (`--json`):** always prints a valid JSON array to stdout — `[]`
+  when empty, or `["API_KEY","DB_PASSWORD"]` when populated — with no password
+  required.
+
+## Examples
 
 ```sh
 $ obscuro list
 API_KEY
 DB_PASSWORD
 TLS_CERT
+
+$ obscuro list -n production --json
+["API_KEY","DB_PASSWORD"]
+
+$ obscuro list -n empty-ns --json
+[]
 ```

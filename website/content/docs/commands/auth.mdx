@@ -131,12 +131,17 @@ Removes stored master passwords for the current vault from **both** backends and
 ### auth status
 
 ```sh
-obscuro auth status [--verbose]
+obscuro auth status [--json] [--verbose]
 ```
 
-Prints the vault's configured backend, live availability rows for both `keychain` and `file`, the vault's salt fingerprint (first 8 characters), and the detected git repository root path. Pass `--verbose` to expand each backend row with full diagnostics (`DBUS_SESSION_BUS_ADDRESS`, `XDG_SESSION_TYPE`, resolved `.pw` path, `XDG_CONFIG_HOME`, `pwfile present`, and remediation details on errors).
+Prints the vault's configured backend, live availability rows for both `keychain` and `file`, the vault's salt fingerprint (first 8 characters), and the detected git repository root path. **No password is required.**
 
-Sample output:
+**Flags:**
+
+- `--json` — output structured JSON to stdout for scripts and AI coding agents.
+- `--verbose` — expand each backend with full diagnostic lines (`DBUS_SESSION_BUS_ADDRESS`, `XDG_SESSION_TYPE`, resolved `.pw` path, `XDG_CONFIG_HOME`, `pwfile present`, and remediation details on errors). With `--json`, adds a `"verbose"` array to each backend object (omitted when `--verbose` is not set).
+
+Sample plain-text output:
 
 ```text
 Configured backend: file
@@ -145,6 +150,32 @@ Configured backend: file
 Salt fingerprint: dGhpcy1p...
 Repo: /home/user/projects/myapp
 ```
+
+Sample JSON output (`obscuro auth status --json`):
+
+```json
+{
+  "configured_backend": "file",
+  "backends": [
+    {
+      "kind": "keychain",
+      "name": "OS keychain",
+      "available": false,
+      "reason": "dbus session bus unreachable — install gnome-keyring or use file backend"
+    },
+    {
+      "kind": "file",
+      "name": "managed file",
+      "available": true,
+      "reason": "ready — writes to /home/user/.config/obscuro/vaults/a1b2c3d4e5f6a7b8.pw"
+    }
+  ],
+  "salt_fingerprint": "dGhpcy1p",
+  "repo": "/home/user/projects/myapp"
+}
+```
+
+When `--verbose` is also passed (`obscuro auth status --json --verbose`), each entry in `backends` includes `"verbose": [...]` with the same diagnostic lines printed in plain-text mode.
 
 ## Supported Keychains
 
