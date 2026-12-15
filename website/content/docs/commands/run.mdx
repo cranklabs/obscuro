@@ -6,15 +6,27 @@ description: Run a command with namespace secrets as environment variables
 ## Usage
 
 ```sh
-obscuro run -n <namespace> -- <command> [args...]
+obscuro run [flags] -- <command> [args...]
 ```
 
 Decrypts all secrets in the selected namespace and adds them to the command's
-environment. Secret values override matching inherited variables. Your shell's
+environment. By default, secret values override matching inherited environment
+variables (pass `--no-override` to keep inherited values). Your shell's
 environment is unchanged.
 
 Without `-n`, only `default` is loaded. There is no fallback to other namespaces.
 An empty or absent namespace adds no variables.
+
+## Flags
+
+| Flag            | Default | What it does                                                                                |
+| --------------- | ------- | ------------------------------------------------------------------------------------------- |
+| `--no-override` | `false` | Keep existing inherited environment variables instead of overriding them with vault secrets |
+
+When `--no-override` is enabled, any matching variable already present in the
+inherited environment (even if set to an empty string) takes precedence over the
+vault secret. Because `OBSCURO_PASSWORD` is stripped before secrets are merged,
+it is never preserved as an inherited variable.
 
 ## Docker Compose
 
@@ -39,8 +51,14 @@ No plaintext `.env` file is needed. Unlike `inject`, `run` does not replace
 ## Process Behavior
 
 - Put Obscuro flags before `--`; arguments after it belong to the child command.
-- The command runs in your current directory with stdin, stdout, and stderr
-  connected. Obscuro returns the child's exit code.
+- **`OBSCURO_PASSWORD` is stripped by default:** Obscuro removes
+  `OBSCURO_PASSWORD` from the inherited environment so the vault master password
+  is never exposed to the child process.
+- **Clean exit-code passthrough:** the command runs in your current directory
+  with stdin, stdout, and stderr connected. Obscuro returns the child's exact
+  exit status (or `128 + signal` when terminated by a signal on Unix) without
+  printing a duplicate Obscuro error line on stderr. Genuine Obscuro errors
+  (authentication, decryption, or launch failures) are still reported to stderr.
 - No shell is started implicitly. For shell syntax, invoke one explicitly:
 
   ```sh
@@ -50,9 +68,23 @@ No plaintext `.env` file is needed. Unlike `inject`, `run` does not replace
 - All secrets must decrypt successfully before the command starts. Environment
   names cannot be empty or contain `=` or NUL; values cannot contain NUL.
 
+## Examples
+
+```sh
+# Load secrets from my-app namespace into Docker Compose
+obscuro run -n my-app -- docker compose up -d
+
+# Keep local environment overrides instead of replacing them with vault secrets
+LOG_LEVEL=debug obscuro run --no-override -n staging -- npm start
+
+# Run a compound shell command
+obscuro run -n production -- sh -c './build.sh && ./deploy.sh'
+```
+
 <Callout type="warn">
   Run only trusted commands. The child and its descendants can read, log, or
-  persist these environment variables. Obscuro itself does not write decrypted
-  values to disk. Existing environment variables, including an exported
-  `OBSCURO_PASSWORD`, are inherited too.
+  persist their environment variables. Obscuro strips `OBSCURO_PASSWORD` from
+  the child environment and never writes decrypted values to disk, but all other
+  inherited environment variables and decrypted namespace secrets are visible to
+  the child process.
 </Callout>

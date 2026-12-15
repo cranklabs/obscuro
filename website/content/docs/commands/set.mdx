@@ -1,6 +1,6 @@
 ---
 title: obscuro set
-description: Encrypt and store a secret
+description: Encrypt and store a secret, or generate one in-process
 ---
 
 ## Usage
@@ -15,18 +15,50 @@ are stored in `default`.
 
 ## Flags
 
-| Flag           | What it does                               |
-| -------------- | ------------------------------------------ |
-| `--value`      | Pass the secret value inline               |
-| `--value-file` | Read value from a file (use `-` for stdin) |
+| Flag           | Default     | What it does                                                                                       |
+| -------------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| `--value`      |             | Pass the secret value inline (visible in the process list)                                         |
+| `--value-file` |             | Read value from a file (use `-` for stdin)                                                         |
+| `--generate`   | `false`     | Generate a cryptographically random secret in-process without printing it                          |
+| `--bytes`      | `32`        | Random entropy in bytes for `--generate` (`1`–`4096`; requires `--generate`)                       |
+| `--format`     | `base64url` | Encoding for `--generate`: `base64url`, `base64`, `hex`, or `alphanumeric` (requires `--generate`) |
 
-If you don't pass either flag, Obscuro prompts you interactively.
+If you don't pass `--value`, `--value-file`, or `--generate`, Obscuro prompts
+you interactively.
+
+## In-Process Secret Generation
+
+Pass `--generate` to create a high-entropy random secret directly inside Obscuro
+and encrypt it immediately into the vault:
+
+- **Zero plaintext output:** the generated value is never printed to stdout or
+  stderr (only `Secret '<KEY>' was set.` is written to stderr) and is cleared
+  from memory after encryption. Ideal for CI scripts and AI coding agents.
+- **Mutual exclusion:** `--generate` cannot be combined with `--value` or
+  `--value-file`. Passing `--bytes` or `--format` without `--generate` returns
+  an error.
+- **Supported `--format` encodings:**
+  - `base64url` — unpadded URL-safe base64 (default)
+  - `base64` — standard base64
+  - `hex` — lowercase hexadecimal
+  - `alphanumeric` — ASCII `[A-Za-z0-9]` via unbiased rejection sampling, using
+    `ceil(8 * bytes / log2(62))` characters so at least `8 * bytes` bits of
+    entropy are preserved (for example, `32` bytes produces `43` characters)
 
 ## Examples
 
 ```sh
+# Generate a 32-byte URL-safe base64 secret without printing plaintext
+obscuro set SESSION_SECRET --generate
+
+# Generate a 64-byte hex key in the production namespace
+obscuro set SIGNING_KEY -n production --generate --bytes 64 --format hex
+
+# Generate an alphanumeric password with at least 256 bits of entropy (43 chars)
+obscuro set DB_PASSWORD -n my-app --generate --bytes 32 --format alphanumeric
+
 # Inline value
-obscuro set DB_PASSWORD --value "s3cret"
+obscuro set API_KEY --value "s3cret"
 
 # From a file
 obscuro set TLS_CERT --value-file ./cert.pem

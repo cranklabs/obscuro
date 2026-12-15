@@ -14,14 +14,18 @@ Obscuro keeps encrypted secrets in the repository, in `.obscuro/` at the git
 root. An agent can do almost everything it needs with secrets without the
 decrypted values ever entering its context window, logs, or transcripts:
 
-- **Discover** which secrets exist with `obscuro list` and
-  `obscuro namespace list`. These print names only and need no password.
+- **Discover** which secrets and namespaces exist with `obscuro list --json` and
+  `obscuro namespace list --json` (or plain-text `list` / `namespace list`).
+  These print names only and need no password.
+- **Validate** templates before deploy with `obscuro inject --check`, verifying
+  every `__KEY__` placeholder without a password or decryption.
 - **Reference** secrets by name in config: `__KEY__` placeholders for
   `obscuro inject`, or `${KEY}` environment variables for `obscuro run`.
 - **Use** secrets by running commands through `obscuro run`, or by piping
   templates through `obscuro inject` straight into a deploy tool.
-- **Create** secrets by piping a generator into `obscuro set --value-file -`,
-  so the value goes into the vault and nowhere else.
+- **Create and reorganize** secrets without reading them: generate random values
+  in-process with `obscuro set KEY --generate`, and rename or move keys across
+  namespaces with `obscuro mv`.
 - **Review** changes safely. Vault files contain ciphertext and are meant to be
   committed, so diffs and commits never contain plaintext values.
 
@@ -41,11 +45,13 @@ Follow these rules in any repository that uses Obscuro:
    approved. Never commit rendered output.
 3. **Never pass secrets as arguments.** Avoid `--password` and `--value`; they
    are visible in the process list and in your command history. Use
-   `--value-file -` with a pipe instead.
+   `obscuro set KEY --generate` for new random secrets, or `--value-file -` with
+   a pipe for custom generators.
 4. **Never ask the user to paste a secret into chat.** Ask them to run
    `obscuro set KEY` in their own terminal instead.
 5. **Do not run `obscuro init` in a repository that already has `.obscuro/`**,
-   and do not reinitialize, rotate, or remove secrets without explicit approval.
+   and do not reinitialize, rekey, rotate, or remove secrets/namespaces without
+   explicit approval.
 6. **Use names, not values.** Discuss, document, and reference secrets only by
    name and namespace.
 7. **Commit `.obscuro/`** changes along with the config that references them.
@@ -58,18 +64,23 @@ it does not sandbox an agent with shell access.
 ## Check the setup
 
 Run these from anywhere inside the repository. All of them are safe to run
-because none of them decrypt anything:
+because none of them prompt for a password or decrypt anything:
 
 ```sh
-obscuro version            # is the CLI installed?
-obscuro namespace list     # which namespaces exist? (always includes default)
-obscuro list -n <name>     # which secret names exist in a namespace?
-obscuro auth status        # is a non-interactive password backend configured?
-obscuro migrate --dry-run  # are any legacy v1 entries awaiting v2 AAD upgrade?
+obscuro version                         # is the CLI installed?
+obscuro namespace list --json           # which namespaces exist? (always includes default)
+obscuro list -n <name> --json           # which secret names exist in a namespace?
+obscuro auth status --json              # is a non-interactive password backend configured?
+obscuro migrate --dry-run --json        # are any legacy v1 entries awaiting v2 AAD upgrade?
 ```
 
-`obscuro list` prints `No secrets stored.` for an empty or absent namespace.
-Namespaces never fall back to `default` or to each other.
+In plain-text mode, `obscuro list` writes nothing to stdout for an empty or
+absent namespace and prints `No secrets stored.` to stderr. In `--json` mode, it
+always prints a JSON array (`[]` when empty). Namespaces never fall back to
+`default` or to each other.
+
+Add `--exit-code` to `obscuro migrate --dry-run --json` in CI or pre-flight
+checks to get exit code `2` whenever legacy `v1` entries remain.
 
 If you see `not initialized — run 'obscuro init' first`, the repository has no
 vault. Ask the user before creating one; see [Human setup](#human-setup).
@@ -81,20 +92,26 @@ Use `obscuro run` when a tool reads configuration from environment variables:
 ```sh
 obscuro run -n my-app -- docker compose up -d
 obscuro run -n staging -- npm run migrate
+obscuro run --no-override -n staging -- npm start
 obscuro run -- sh -c './build.sh && ./deploy.sh'
 ```
 
 - Every secret in the selected namespace becomes an environment variable for the
   child process only. Your own shell environment is unchanged.
+- `OBSCURO_PASSWORD` is stripped automatically from the child environment so the
+  master password is not exposed to child processes.
+- Pass `--no-override` when existing inherited environment variables should take
+  precedence over matching vault secrets.
 - Put Obscuro flags before `--`. No shell is started implicitly; use
   `sh -c '...'` for pipes or `&&`.
-- The child's exit code is passed through. Treat its output as untrusted for
-  secret leakage: if a command echoes its environment, do not run it this way.
+- The child's exit code is passed through cleanly without a duplicate Obscuro
+  error line. Treat child output as untrusted for secret leakage: if a command
+  echoes its environment, do not run it this way.
 
 In config files consumed this way, reference variables with the tool's own
 syntax, for example `${DB_PASSWORD:?DB_PASSWORD is required}` in Compose.
 
-## Render templates with secrets
+## Validate and render templates with secrets
 
 Use `obscuro inject` when a file needs literal values. Write placeholders as
 `__NAME__`: two underscores, an uppercase name (`[A-Z][A-Z0-9_]*`), two
@@ -106,8 +123,20 @@ stringData:
   api-key: __API_KEY__
 ```
 
-Pipe the result directly into the tool that needs it, and always use `--strict`
-so a missing secret fails loudly instead of deploying a literal placeholder:
+First validate templates **without a password or decryption** using `--check`:
+
+```sh
+obscuro inject -n production --check < deploy/app.template.yaml
+```
+
+`--check` verifies that every `__KEY__` placeholder exists in the selected
+namespace (with no fallback to `default`), writes nothing to stdout, reports
+`Verified: ...` (or `No placeholders found.`) on stderr, and exits non-zero with
+the sorted list of missing keys if any placeholder is absent.
+
+When deploying, pipe the rendered result directly into the tool that needs it,
+and always use `--strict` so a missing secret fails loudly instead of deploying
+a literal placeholder:
 
 ```sh
 obscuro inject -n production --strict < deploy/app.template.yaml | kubectl apply -f -
@@ -118,16 +147,39 @@ helm upgrade --install myapp ./chart --post-renderer obscuro \
 ```
 
 `inject` reports injected and unresolved placeholder names on stderr, never
-values. In strict mode it writes nothing to stdout on failure.
+values. In strict mode it writes nothing to stdout on failure. If stdin contains
+no `__KEY__` placeholders, `inject` skips authentication and passes stdin
+through unchanged.
 
-## Add, rotate, and migrate secrets
+## Add, move, rotate, and migrate secrets
 
 **Generated values** (database passwords, signing keys, tokens you create):
-pipe the generator straight into the vault so the value is never displayed.
+prefer Obscuro's built-in in-process generator so plaintext never touches a
+shell pipeline, stdout, or stderr:
 
 ```sh
-openssl rand -base64 32 | obscuro set SESSION_SECRET -n my-app --value-file -
+obscuro set SESSION_SECRET -n my-app --generate
+obscuro set SIGNING_KEY -n my-app --generate --bytes 64 --format hex
+obscuro set DB_PASSWORD -n my-app --generate --bytes 32 --format alphanumeric
 ```
+
+Supported `--format` values are `base64url` (default), `base64`, `hex`, and
+`alphanumeric`, with `--bytes` from `1` to `4096` (default `32`). If you must
+use a specialized external generator, pipe it directly into `--value-file -` so
+the value is never displayed.
+
+**Rename or move secrets across namespaces**: because `"v2:"` ciphertexts bind
+their `(namespace, key)` pair via AAD, never rename keys by editing JSON files
+directly. Use `obscuro mv` (alias `rename`), which decrypts and re-encrypts in
+memory without printing plaintext:
+
+```sh
+obscuro mv OLD_KEY NEW_KEY -n staging
+obscuro mv API_KEY PROD_API_KEY -n staging --to-namespace production
+```
+
+Pass `--force` / `-f` only when you intentionally want to overwrite an existing
+destination key.
 
 **External values** (third-party API keys, credentials the user owns): you do
 not know them and should not ask for them in chat. Ask the user to run this in
@@ -148,25 +200,26 @@ Use `--on-conflict=skip` to keep existing values or `--on-conflict=overwrite` to
 replace them. Without a terminal, the default `fail` refuses to overwrite.
 
 **Legacy v1 vaults**: audit format status without a password using
-`obscuro migrate --dry-run` (or `obscuro migrate -n <name> --dry-run` for a
-single namespace). Before running a live `obscuro migrate`, confirm with the
-user that all developer, CI, and host binaries are running `v1.14.0+`, because
-older binaries cannot decrypt `"v2:"` ciphertexts. Live migration never prints
-secret values.
+`obscuro migrate --dry-run --json` (or `obscuro migrate -n <name> --dry-run --json`
+for a single namespace). Before running a live `obscuro migrate` (or
+`obscuro migrate --enforce-v2`), confirm with the user that all developer, CI,
+and host binaries are running `v1.14.0+`, because older binaries cannot decrypt
+`"v2:"` ciphertexts. Live migration never prints secret values.
 
 ## Troubleshooting
 
-| Error                                                 | Meaning and fix                                                                                                                                    |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cannot open terminal for password prompt`            | No password backend is configured for this machine. Ask the user to run `obscuro auth store` (see below). Do not work around it with `--password`. |
-| `reading secret: cannot open terminal ...` from `set` | `set` had no value source. Pipe a generated value with `--value-file -`, or ask the user to run `obscuro set` themselves.                          |
-| `incorrect password`                                  | The stored or supplied password does not match this vault. Ask the user; never reinitialize.                                                       |
-| `unresolved placeholders: NAME`                       | The selected namespace has no secret `NAME`. Check `obscuro list -n <ns>` and the placeholder spelling, then ask the user to add it.               |
-| `existing keys would be overwritten`                  | `import` hit existing names. Choose `--on-conflict=skip` or `overwrite` deliberately.                                                              |
-| `not initialized — run 'obscuro init' first`          | No vault in this git repository. Ask the user before creating one.                                                                                 |
+| Error                                                 | Meaning and fix                                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cannot open terminal for password prompt`            | No password backend is configured for this machine. Ask the user to run `obscuro auth store` (see below). Do not work around it with `--password`.                  |
+| `reading secret: cannot open terminal ...` from `set` | `set` had no value source. Use `--generate` for random secrets, pipe a custom generator with `--value-file -`, or ask the user to run `obscuro set`.                |
+| `incorrect password`                                  | The stored or supplied password does not match this vault. Ask the user; never reinitialize.                                                                        |
+| `unresolved placeholders: NAME`                       | The selected namespace has no secret `NAME`. Check `obscuro list -n <ns> --json` and the placeholder spelling, then ask the user to add it.                         |
+| `legacy v1 ciphertext rejected by strict v2 policy`   | Vault or environment (`OBSCURO_STRICT_V2=1`) requires `"v2:"` ciphertexts. Audit with `obscuro migrate --dry-run --json` and ask the user to run `obscuro migrate`. |
+| `existing keys would be overwritten`                  | `import` hit existing names. Choose `--on-conflict=skip` or `overwrite` deliberately.                                                                               |
+| `not initialized — run 'obscuro init' first`          | No vault in this git repository. Ask the user before creating one.                                                                                                  |
 
-Set `OBSCURO_NO_UPDATE_CHECK=1` to silence the background update check in
-scripted runs.
+Background update checks are automatically skipped in CI (`CI=true`) and when
+stderr is not a TTY; you can also set `OBSCURO_NO_UPDATE_CHECK=1` explicitly.
 
 ## Human setup
 
@@ -201,10 +254,12 @@ master password is not a task to hand to an agent.
    Secrets are encrypted with Obscuro in `.obscuro/`. Follow
    https://cranklabs.github.io/obscuro/agents.md. In short:
 
-   - Discover names with `obscuro namespace list` and `obscuro list -n <ns>`.
+   - Discover names with `obscuro namespace list --json` and `obscuro list -n <ns> --json`.
+   - Validate templates before deploy with `obscuro inject -n <ns> --check < template`.
    - Use secrets via `obscuro run -n <ns> -- <cmd>` or
      `obscuro inject -n <ns> --strict < template | <tool>`.
-   - Create generated secrets with `<generator> | obscuro set KEY -n <ns> --value-file -`.
+   - Create generated secrets with `obscuro set KEY -n <ns> --generate` and
+     rename/move keys safely with `obscuro mv`.
    - Never run `obscuro get`/`edit`, print secret values, pass `--password`
      or `--value`, or commit rendered output. Ask me to set external secrets.
    ```

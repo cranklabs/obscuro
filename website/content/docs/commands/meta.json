@@ -5,6 +5,7 @@
     "set",
     "get",
     "list",
+    "mv",
     "remove",
     "edit",
     "import",
@@ -12,6 +13,7 @@
     "run",
     "namespace",
     "migrate",
+    "rekey",
     "auth",
     "upgrade",
     "version"

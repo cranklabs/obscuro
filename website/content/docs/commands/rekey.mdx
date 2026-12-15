@@ -1,0 +1,79 @@
+---
+title: obscuro rekey
+description: Rotate the vault's master password and Argon2id salt across all namespaces
+---
+
+## Usage
+
+```sh
+obscuro rekey [flags]
+```
+
+Rotates the repository vault's master password and generates a fresh random 16-byte Argon2id salt, re-encrypting `.obscuro/config.json`'s `verification_token` and every secret across all namespaces into the authenticated `"v2:"` AAD ciphertext format.
+
+Because all namespaces share a single master password and salt, `obscuro rekey` always operates vault-wide and rejects `--namespace` / `-n`.
+
+## Flags and Environment Variables
+
+| Flag / Environment Variable | What it does                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| `--new-password`            | Pass the new master password inline (avoids interactive prompt; visible in the process list) |
+| `--new-password-file`       | Read the new master password from a file (use `-` for stdin)                                 |
+| `OBSCURO_NEW_PASSWORD`      | Provide the new master password via environment variable                                     |
+
+Global flags `-p` / `--password` and `--password-file` authenticate the **current** master password as usual.
+
+<Callout type="warn">
+  You cannot pass `-` (stdin) to both `--password-file` and
+  `--new-password-file` at the same time. Provide at least one password via a
+  file path, environment variable, or stored backend instead.
+</Callout>
+
+## Password Resolution
+
+1. **Current master password:** resolved using Obscuro's standard order (`--password`, `--password-file`, configured backend, `OBSCURO_PASSWORD`, or interactive terminal prompt).
+2. **New master password:** resolved in this order:
+   1. `--new-password` flag
+   2. `--new-password-file` flag (file path, or `-` for stdin; trailing newlines are trimmed)
+   3. `OBSCURO_NEW_PASSWORD` environment variable
+   4. Interactive terminal prompt with double confirmation (`Enter new master password:` and `Confirm new master password:`)
+
+Empty or whitespace-only new passwords are rejected.
+
+## Safety Guarantees
+
+- **Fresh key derivation:** generates a new random 16-byte salt and derives a brand-new 256-bit key with Argon2id, invalidating historical Git ciphertexts encrypted under the previous key and salt.
+- **All-or-nothing in-memory staging:** every secret across `default` and all named namespaces (plus the new `verification_token`) is decrypted and re-encrypted to `"v2:"` AAD format in memory before any file is written to disk. If any secret fails decryption or validation, `rekey` aborts and leaves all vault files untouched.
+- **Zero plaintext output:** progress summaries are written to stderr; secret values, salts, and passwords are never printed to stdout or stderr.
+- **Preserves vault settings:** existing `.obscuro/config.json` fields (`password_backend`, `min_ciphertext_version`, and `schema_version: 2`) are preserved. Modified namespace files are written atomically before `config.json`, and empty namespaces are not rewritten.
+
+## Automatic Backend Sync
+
+When a stored password backend (`keychain` or managed `file`) is configured, `obscuro rekey` automatically updates it after `.obscuro/config.json` is saved:
+
+- Stores the new master password keyed by the rotated salt.
+- Removes the old salt's stored credential from the keychain or managed password file directory.
+
+If updating the stored backend fails (for example, on a locked keychain), the rotated vault on disk is already saved and Obscuro prints a warning on stderr instructing you to run `obscuro auth store --backend=<keychain|file>`.
+
+## Examples
+
+```sh
+# Interactive rotation (prompts for current password if not stored, then confirms new password)
+obscuro rekey
+
+# Non-interactive rotation using password files
+obscuro rekey --password-file ./old.pw --new-password-file ./new.pw
+
+# Read the new password from stdin (with current password from stored backend or env)
+printf '%s\n' "$NEW_PW" | obscuro rekey --new-password-file -
+
+# Headless CI rotation via environment variables
+OBSCURO_PASSWORD="$OLD_PW" OBSCURO_NEW_PASSWORD="$NEW_PW" obscuro rekey
+```
+
+<Callout type="info">
+  After committing the rekeyed `.obscuro/` files, teammates and CI runners must
+  switch to the new master password (and re-run `obscuro auth store` on other
+  machines that have the previous password stored).
+</Callout>

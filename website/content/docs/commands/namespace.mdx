@@ -1,33 +1,73 @@
 ---
 title: obscuro namespace
-description: List secret namespaces in the repository vault
+description: List and delete secret namespaces in the repository vault
 ---
 
 ## Usage
 
 ```sh
-obscuro namespace list
+obscuro namespace list [--json]
+obscuro namespace delete NAME [--force]
 ```
 
-Alias: `obscuro namespaces list`. Takes no arguments.
+Alias: `obscuro namespaces`.
 
-## Behavior
+## Subcommands
 
-Prints all namespaces in the repository vault to stdout, one per line, in sorted alphabetical order:
+### `namespace list`
+
+```sh
+obscuro namespace list [--json]
+```
+
+Lists all namespaces in the repository vault in sorted alphabetical order:
 
 - Always includes `default` (stored in `.obscuro/secrets.json`), plus every persisted named namespace found in `.obscuro/namespaces/<name>.json`.
 - **No password required** — reads only filenames and never decrypts secret values.
+- Pass `--json` to output a compact JSON array to stdout (for example, `["default","production","staging"]`).
 - Fails if the repository has not been initialized (`not initialized — run 'obscuro init' first`).
 
-Named namespaces are created automatically by the first successful `obscuro set` or `obscuro import` targeting `-n` / `--namespace <name>`. Reading an absent namespace with other commands treats it as empty and creates no files.
-
-## Example
+Named namespaces are created automatically by the first successful `obscuro set`, `obscuro import`, or `obscuro mv --to-namespace`. Reading an absent namespace with other commands treats it as empty and creates no files.
 
 ```sh
 $ obscuro namespace list
 default
 production
 staging
+
+$ obscuro namespace list --json
+["default","production","staging"]
+```
+
+### `namespace delete`
+
+```sh
+obscuro namespace delete NAME [flags]
+```
+
+Aliases: `obscuro namespace rm`, `obscuro namespace remove`.
+
+Removes a named namespace file (`.obscuro/namespaces/<NAME>.json`):
+
+- **Requires authentication:** verifies your master password before deleting the namespace.
+- **Protects `default`:** refuses to delete the `default` namespace.
+- **Protects non-empty namespaces:** refuses to delete a namespace that still contains secrets unless `--force` / `-f` is passed.
+- Fails if the namespace does not exist.
+- Writes confirmation (`Namespace "<NAME>" deleted.`) to stderr.
+
+| Flag      | Short | Default | What it does                                     |
+| --------- | ----- | ------- | ------------------------------------------------ |
+| `--force` | `-f`  | `false` | Delete the namespace even if it contains secrets |
+
+```sh
+# Delete an empty named namespace
+obscuro namespace delete old-staging
+
+# Delete a namespace and all secrets inside it
+obscuro namespace delete old-staging --force
+
+# Using aliases
+obscuro namespace rm old-staging -f
 ```
 
 See [Namespaces](/docs/namespaces) for naming rules, storage layout, and cross-command usage.
