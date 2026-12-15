@@ -15,6 +15,10 @@ const DefaultNamespace = "default"
 
 const namespacesDir = "namespaces"
 
+// ErrNamespaceNotFound is returned when attempting to delete a named namespace
+// whose backing file does not exist.
+var ErrNamespaceNotFound = errors.New("namespace not found")
+
 var namespaceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 // ValidateNamespace checks that a name is safe and portable as a filename.
@@ -111,4 +115,64 @@ func ListNamespaces() ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// NamespaceExists reports whether a namespace exists in the vault.
+// The default namespace exists whenever the vault is initialized; named
+// namespaces exist when their backing regular file (.obscuro/namespaces/<name>.json)
+// exists.
+func NamespaceExists(name string) (bool, error) {
+	if err := ValidateNamespace(name); err != nil {
+		return false, err
+	}
+	if _, err := Dir(); err != nil {
+		return false, err
+	}
+	if name == DefaultNamespace {
+		return IsInitialized(), nil
+	}
+	p, err := namespaceSecretsPath(name)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("checking namespace %q: %w", name, err)
+	}
+	return info.Mode().IsRegular(), nil
+}
+
+// DeleteNamespace removes a named namespace's backing file (.obscuro/namespaces/<name>.json)
+// without touching config.json or any other namespace. The default namespace cannot be deleted.
+func DeleteNamespace(name string) error {
+	if err := ValidateNamespace(name); err != nil {
+		return err
+	}
+	if name == DefaultNamespace {
+		return errors.New("cannot delete the default namespace")
+	}
+	p, err := namespaceSecretsPath(name)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("namespace %q: %w", name, ErrNamespaceNotFound)
+		}
+		return fmt.Errorf("checking namespace %q: %w", name, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("namespace %q: %w", name, ErrNamespaceNotFound)
+	}
+	if err := os.Remove(p); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("namespace %q: %w", name, ErrNamespaceNotFound)
+		}
+		return fmt.Errorf("deleting namespace %q: %w", name, err)
+	}
+	return nil
 }
