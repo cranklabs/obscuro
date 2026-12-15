@@ -43,6 +43,11 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 		for _, m := range placeholderRe.FindAllSubmatch(input, -1) {
 			referencedSet[string(m[1])] = struct{}{}
 		}
+		referenced := make([]string, 0, len(referencedSet))
+		for name := range referencedSet {
+			referenced = append(referenced, name)
+		}
+		sort.Strings(referenced)
 
 		key, err := authenticate()
 		if err != nil {
@@ -54,9 +59,9 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 			return err
 		}
 
-		decrypted := make(map[string]string, len(referencedSet))
+		decrypted := make(map[string]string, len(referenced))
 		var unresolved []string
-		for name := range referencedSet {
+		for _, name := range referenced {
 			enc, ok := secrets[name]
 			if !ok {
 				unresolved = append(unresolved, name)
@@ -68,19 +73,6 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 			}
 			decrypted[name] = string(plain)
 		}
-		sort.Strings(unresolved)
-
-		output := string(input)
-		var injected []string
-		for name, value := range decrypted {
-			placeholder := "__" + name + "__"
-			replaced := strings.ReplaceAll(output, placeholder, value)
-			if replaced != output {
-				injected = append(injected, name)
-				output = replaced
-			}
-		}
-		sort.Strings(injected)
 
 		if len(unresolved) > 0 {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: unresolved placeholders: %s\n", strings.Join(unresolved, ", "))
@@ -89,6 +81,8 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 		if strict && len(unresolved) > 0 {
 			return fmt.Errorf("unresolved placeholders: %s", strings.Join(unresolved, ", "))
 		}
+
+		output, injected := replacePlaceholders(string(input), decrypted)
 
 		if len(injected) > 0 {
 			fmt.Fprintf(cmd.ErrOrStderr(), "Injected: %s\n", strings.Join(injected, ", "))
@@ -99,6 +93,33 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 		fmt.Fprint(Stdout, output)
 		return nil
 	},
+}
+
+// replacePlaceholders performs a single-pass substitution of __KEY__ placeholders
+// in input using decrypted values. Substituted values are never re-scanned,
+// preventing double-substitution when a secret value contains another placeholder.
+// It returns the rendered output and the sorted, deduplicated list of injected keys.
+func replacePlaceholders(input string, decrypted map[string]string) (string, []string) {
+	if len(decrypted) == 0 {
+		return input, nil
+	}
+
+	injectedSet := make(map[string]struct{}, len(decrypted))
+	output := placeholderRe.ReplaceAllStringFunc(input, func(match string) string {
+		name := match[2 : len(match)-2]
+		if value, ok := decrypted[name]; ok {
+			injectedSet[name] = struct{}{}
+			return value
+		}
+		return match
+	})
+
+	injected := make([]string, 0, len(injectedSet))
+	for name := range injectedSet {
+		injected = append(injected, name)
+	}
+	sort.Strings(injected)
+	return output, injected
 }
 
 func init() {
