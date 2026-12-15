@@ -57,6 +57,8 @@ func setup(t *testing.T) {
 	// (no flag) call. Reset both here so every test starts from zero.
 	authBackend = ""
 	authVerbose = false
+	authStatusJSON = false
+	listJSON = false
 }
 
 func execCmd(t *testing.T, args ...string) (string, string, error) {
@@ -323,13 +325,16 @@ func TestListEmptyVault(t *testing.T) {
 	initVault(t)
 	// Do NOT set any secrets
 
-	stdout, _, err := execCmd(t, "list")
+	stdout, stderr, err := execCmd(t, "list")
 	if err != nil {
 		t.Fatalf("list failed: %v", err)
 	}
 
-	if stdout != "No secrets stored.\n" {
-		t.Fatalf("expected 'No secrets stored.\\n', got %q", stdout)
+	if stdout != "" {
+		t.Fatalf("expected empty stdout for empty vault, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "No secrets stored.") {
+		t.Fatalf("expected 'No secrets stored.' hint on stderr, got %q", stderr)
 	}
 }
 
