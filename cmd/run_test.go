@@ -99,7 +99,7 @@ func saveRunSecrets(t *testing.T, ns string, values map[string]string) {
 	key := crypto.DeriveKey(testPassword, salt)
 	secrets := make(map[string]string, len(values))
 	for name, value := range values {
-		encrypted, err := crypto.Encrypt(key, []byte(value))
+		encrypted, err := crypto.EncryptSecret(key, []byte(value), ns, name)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -47,7 +47,7 @@ var setCmd = &cobra.Command{
 			return fmt.Errorf("secret value cannot be empty")
 		}
 
-		encrypted, err := crypto.Encrypt(key, []byte(value))
+		encrypted, err := crypto.EncryptSecret(key, []byte(value), namespace, name)
 		if err != nil {
 			return err
 		}

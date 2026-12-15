@@ -12,6 +12,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// editOpenTTYFn is a seam for testing edit without requiring a controlling /dev/tty.
+var editOpenTTYFn = openTTY
+
 var editCmd = &cobra.Command{
 	Use:   "edit KEY",
 	Short: "Edit a secret in your default editor",
@@ -40,7 +43,7 @@ var editCmd = &cobra.Command{
 			return fmt.Errorf("secret '%s' not found in namespace '%s'", name, namespace)
 		}
 
-		plaintext, err := crypto.Decrypt(key, encrypted)
+		plaintext, err := crypto.DecryptSecret(key, encrypted, namespace, name)
 		if err != nil {
 			return fmt.Errorf("decrypting secret: %w", err)
 		}
@@ -93,7 +96,7 @@ var editCmd = &cobra.Command{
 		}
 
 		// Open the editor, attaching to the TTY for interactive use.
-		tty, err := openTTY()
+		tty, err := editOpenTTYFn()
 		if err != nil {
 			return fmt.Errorf("cannot open terminal: %w", err)
 		}
@@ -122,7 +125,7 @@ var editCmd = &cobra.Command{
 			return fmt.Errorf("secret value cannot be empty")
 		}
 
-		newEncrypted, err := crypto.Encrypt(key, edited)
+		newEncrypted, err := crypto.EncryptSecret(key, edited, namespace, name)
 		if err != nil {
 			return err
 		}
