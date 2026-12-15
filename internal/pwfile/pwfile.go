@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,7 +20,11 @@ var ErrNotFound = errors.New("password file not found")
 // Path returns the absolute path to the password file for the given
 // base64-encoded salt.
 func Path(saltB64 string) (string, error) {
-	return filepath.Join(baseDir(), "vaults", hash(saltB64)+".pw"), nil
+	dir, err := baseDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "vaults", hash(saltB64)+".pw"), nil
 }
 
 // Write persists the password for the given salt to disk atomically.
@@ -108,17 +113,36 @@ func Exists(saltB64 string) bool {
 // resolves XDG_CONFIG_HOME manually, falling back to ~/.config. macOS
 // deliberately uses ~/.config rather than ~/Library/Application Support
 // for XDG consistency across Unix-like systems.
-func baseDir() string {
+//
+// It returns an error if no valid absolute directory can be resolved
+// (for example when XDG_CONFIG_HOME is relative or when both
+// XDG_CONFIG_HOME and HOME are unset).
+func baseDir() (string, error) {
 	if runtime.GOOS == "windows" {
-		dir, _ := os.UserConfigDir()
-		return filepath.Join(dir, "obscuro")
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return "", fmt.Errorf("resolving user config directory: %w", err)
+		}
+		if !filepath.IsAbs(dir) {
+			return "", fmt.Errorf("user config directory %q must be an absolute path", dir)
+		}
+		return filepath.Join(dir, "obscuro"), nil
 	}
 	xdg := os.Getenv("XDG_CONFIG_HOME")
-	if xdg == "" {
-		home, _ := os.UserHomeDir()
-		xdg = filepath.Join(home, ".config")
+	if xdg != "" {
+		if !filepath.IsAbs(xdg) {
+			return "", fmt.Errorf("XDG_CONFIG_HOME %q must be an absolute path", xdg)
+		}
+		return filepath.Join(xdg, "obscuro"), nil
 	}
-	return filepath.Join(xdg, "obscuro")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolving user home directory: %w", err)
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("user home directory %q must be an absolute path", home)
+	}
+	return filepath.Join(home, ".config", "obscuro"), nil
 }
 
 // hash returns the first 16 hex characters of the SHA-256 digest of the
