@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/janklabs/obscuro/internal/crypto"
 	"github.com/janklabs/obscuro/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -16,7 +15,7 @@ var getCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 
-		key, err := authenticate()
+		key, cfg, err := authenticateWithConfig()
 		if err != nil {
 			return err
 		}
@@ -31,7 +30,7 @@ var getCmd = &cobra.Command{
 			return fmt.Errorf("secret '%s' not found in namespace '%s'", name, namespace)
 		}
 
-		plaintext, err := crypto.DecryptSecret(key, encrypted, namespace, name)
+		plaintext, err := decryptSecretForVault(cfg, key, encrypted, namespace, name)
 		if err != nil {
 			return fmt.Errorf("decrypting secret: %w", err)
 		}

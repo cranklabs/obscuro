@@ -33,6 +33,10 @@ const (
 	verificationPlaintext = "obscuro-verify"
 )
 
+// ErrLegacyCiphertextRejected is returned when strict v2-only policy rejects
+// an unprefixed legacy v1 ciphertext.
+var ErrLegacyCiphertextRejected = errors.New("legacy v1 ciphertext rejected by strict v2 policy — run 'obscuro migrate'")
+
 // GenerateSalt returns a random 16-byte salt.
 func GenerateSalt() ([]byte, error) {
 	salt := make([]byte, SaltSize)
@@ -75,10 +79,17 @@ func EncryptSecret(key, plaintext []byte, namespace, name string) (string, error
 // unprefixed v1 ciphertexts are decrypted with nil AAD for backward
 // compatibility.
 func DecryptSecret(key []byte, encoded, namespace, name string) ([]byte, error) {
+	return DecryptSecretWithPolicy(key, encoded, namespace, name, 0)
+}
+
+// DecryptSecretWithPolicy decrypts a secret ciphertext bound to (namespace, name)
+// while enforcing a minimum ciphertext format version. When minVersion >= 2,
+// legacy unprefixed v1 ciphertexts are rejected with ErrLegacyCiphertextRejected.
+func DecryptSecretWithPolicy(key []byte, encoded, namespace, name string, minVersion int) ([]byte, error) {
 	if namespace == "" {
 		return nil, errors.New("namespace must not be empty")
 	}
-	return decryptWithAAD(key, encoded, SecretAAD(namespace, name))
+	return decryptWithAADPolicy(key, encoded, SecretAAD(namespace, name), minVersion)
 }
 
 // encryptWithAAD encrypts plaintext with AES-256-GCM using the given AAD.
@@ -143,14 +154,19 @@ func parseCiphertext(encoded string) (CiphertextFormat, string, error) {
 	return FormatV2, rest, nil
 }
 
-// decryptWithAAD decrypts an encoded AES-256-GCM ciphertext. Versioned ("v2:")
-// ciphertexts are authenticated strictly against aad without falling back to
-// nil AAD. Legacy unprefixed v1 ciphertexts (containing no ':') are decrypted
+// decryptWithAADPolicy decrypts an encoded AES-256-GCM ciphertext while
+// enforcing a minimum ciphertext format version. Versioned ("v2:") ciphertexts
+// are authenticated strictly against aad without falling back to nil AAD.
+// Legacy unprefixed v1 ciphertexts (containing no ':') are rejected with
+// ErrLegacyCiphertextRejected when minVersion >= 2, and otherwise decrypted
 // with nil AAD for backward compatibility with existing vaults.
-func decryptWithAAD(key []byte, encoded string, aad []byte) ([]byte, error) {
+func decryptWithAADPolicy(key []byte, encoded string, aad []byte, minVersion int) ([]byte, error) {
 	format, payload, err := parseCiphertext(encoded)
 	if err != nil {
 		return nil, err
+	}
+	if minVersion >= 2 && format == FormatLegacyV1 {
+		return nil, ErrLegacyCiphertextRejected
 	}
 	var effectiveAAD []byte
 	if format == FormatV2 {
@@ -190,9 +206,29 @@ func CreateVerificationToken(key []byte) (string, error) {
 // VerifyKey checks that the given key can decrypt the verification token.
 // Supports both v2 (AAD-bound) and legacy v1 (unprefixed, nil-AAD) tokens.
 func VerifyKey(key []byte, token string) bool {
-	plaintext, err := decryptWithAAD(key, token, []byte(aadVerifyToken))
+	ok, err := VerifyKeyWithPolicy(key, token, 0)
+	return err == nil && ok
+}
+
+// VerifyKeyWithPolicy checks that the given key can decrypt the verification
+// token under the specified minimum ciphertext version policy.
+//
+// When minVersion >= 2, legacy unprefixed v1 tokens return (false,
+// ErrLegacyCiphertextRejected) so callers can distinguish policy rejection from
+// an incorrect password. Unknown version prefixes return an unsupported-version
+// error. Cryptographic authentication failures (wrong key, tampered or
+// malformed payload) return (false, nil).
+func VerifyKeyWithPolicy(key []byte, token string, minVersion int) (bool, error) {
+	format, _, err := parseCiphertext(token)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return subtle.ConstantTimeCompare(plaintext, []byte(verificationPlaintext)) == 1
+	if minVersion >= 2 && format == FormatLegacyV1 {
+		return false, ErrLegacyCiphertextRejected
+	}
+	plaintext, err := decryptWithAADPolicy(key, token, []byte(aadVerifyToken), minVersion)
+	if err != nil {
+		return false, nil
+	}
+	return subtle.ConstantTimeCompare(plaintext, []byte(verificationPlaintext)) == 1, nil
 }

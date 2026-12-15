@@ -206,33 +206,93 @@ func openTTY() (*os.File, error) {
 	return os.Open("/dev/tty")
 }
 
+const (
+	strictV2Env        = "OBSCURO_STRICT_V2"
+	minCiphertextVerV2 = 2
+)
+
+// effectiveMinCiphertextVersion returns the minimum ciphertext format version
+// enforced for the vault: 2 when either cfg.MinCiphertextVersion >= 2 or
+// OBSCURO_STRICT_V2=1 is set, otherwise 0 (allowing legacy v1 and v2).
+func effectiveMinCiphertextVersion(cfg *store.Config) int {
+	if os.Getenv(strictV2Env) == "1" {
+		return minCiphertextVerV2
+	}
+	if cfg != nil && cfg.MinCiphertextVersion >= minCiphertextVerV2 {
+		return cfg.MinCiphertextVersion
+	}
+	return 0
+}
+
+// verifyVaultKey verifies key against cfg.VerificationToken under minVersion.
+// Policy rejections and unknown version prefixes are returned as actionable
+// errors instead of a misleading "incorrect password" message.
+func verifyVaultKey(key []byte, cfg *store.Config, minVersion int) error {
+	ok, err := crypto.VerifyKeyWithPolicy(key, cfg.VerificationToken, minVersion)
+	if err != nil {
+		return fmt.Errorf("verification token in config.json: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("incorrect password — verify your input or re-initialize with 'obscuro init'")
+	}
+	return nil
+}
+
+// decryptSecretForVault decrypts a secret while enforcing the vault's effective
+// minimum ciphertext version policy.
+func decryptSecretForVault(cfg *store.Config, key []byte, encoded, ns, name string) ([]byte, error) {
+	return crypto.DecryptSecretWithPolicy(key, encoded, ns, name, effectiveMinCiphertextVersion(cfg))
+}
+
 // authenticate loads config, gets password, derives key, and verifies it.
 func authenticate() ([]byte, error) {
+	key, _, err := authenticateWithConfig()
+	return key, err
+}
+
+// authenticateWithConfig loads config, resolves the password, derives the key,
+// and verifies the verification token under the effective ciphertext policy.
+func authenticateWithConfig() ([]byte, *store.Config, error) {
+	return authenticateWithPolicy(false)
+}
+
+// authenticateAllowLegacy authenticates while permitting a legacy v1
+// verification token even when strict v2 policy is active, allowing
+// 'obscuro migrate' to upgrade legacy vaults when OBSCURO_STRICT_V2=1 is set.
+func authenticateAllowLegacy() ([]byte, *store.Config, error) {
+	return authenticateWithPolicy(true)
+}
+
+func authenticateWithPolicy(allowLegacy bool) ([]byte, *store.Config, error) {
 	if !store.IsInitialized() {
-		return nil, fmt.Errorf("not initialized — run 'obscuro init' first")
+		return nil, nil, fmt.Errorf("not initialized — run 'obscuro init' first")
 	}
 
 	cfg, err := store.LoadConfig()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	salt, err := cfg.DecodeSalt()
 	if err != nil {
-		return nil, fmt.Errorf("decoding salt: %w", err)
+		return nil, nil, fmt.Errorf("decoding salt: %w", err)
 	}
 
 	pw, err := getPassword("Enter master password: ", *cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	key := crypto.DeriveKey(pw, salt)
-	if !crypto.VerifyKey(key, cfg.VerificationToken) {
-		return nil, fmt.Errorf("incorrect password — verify your input or re-initialize with 'obscuro init'")
+	minVersion := effectiveMinCiphertextVersion(cfg)
+	if allowLegacy {
+		minVersion = 0
+	}
+	if err := verifyVaultKey(key, cfg, minVersion); err != nil {
+		return nil, nil, err
 	}
 
-	return key, nil
+	return key, cfg, nil
 }
 
 // readSecretFile reads a secret from a file path, or from stdin if path is "-".

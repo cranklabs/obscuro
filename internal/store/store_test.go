@@ -504,3 +504,81 @@ func TestSaveConfig_AlwaysEmitsV2(t *testing.T) {
 		t.Fatalf("expected reloaded SchemaVersion=2 after SaveConfig, got %d", reloaded.SchemaVersion)
 	}
 }
+
+func TestConfigMinCiphertextVersionRoundTrip(t *testing.T) {
+	setup(t)
+	if err := Init([]byte("0123456789abcdef"), "v2:fake-token"); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, ConfigFile)
+
+	// 1. Legacy/older v2 config without min_ciphertext_version loads as 0.
+	olderV2 := `{"salt":"YWFhYWFhYWFhYWFhYWFhYQ==","verification_token":"v2:tok","schema_version":2,"password_backend":"file"}`
+	if err := os.WriteFile(cfgPath, []byte(olderV2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig older v2: %v", err)
+	}
+	if cfg.MinCiphertextVersion != 0 {
+		t.Fatalf("expected MinCiphertextVersion=0 when omitted, got %d", cfg.MinCiphertextVersion)
+	}
+
+	// 2. SaveConfig with MinCiphertextVersion=0 omits the field (omitempty).
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig(0): %v", err)
+	}
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "min_ciphertext_version") {
+		t.Fatalf("expected min_ciphertext_version omitted when 0, got: %s", raw)
+	}
+
+	// 3. SaveConfig with MinCiphertextVersion=2 persists it under schema_version=2.
+	cfg.MinCiphertextVersion = 2
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig(2): %v", err)
+	}
+	raw, err = os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"min_ciphertext_version": 2`) {
+		t.Fatalf("expected min_ciphertext_version: 2 in JSON, got: %s", raw)
+	}
+	if !strings.Contains(string(raw), `"schema_version": 2`) {
+		t.Fatalf("expected schema_version: 2 in JSON, got: %s", raw)
+	}
+
+	reloaded, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig(2): %v", err)
+	}
+	if reloaded.MinCiphertextVersion != 2 {
+		t.Fatalf("expected reloaded MinCiphertextVersion=2, got %d", reloaded.MinCiphertextVersion)
+	}
+	if reloaded.Salt != cfg.Salt || reloaded.VerificationToken != cfg.VerificationToken || reloaded.PasswordBackend != "file" {
+		t.Fatalf("unexpected field mutation on round-trip: %+v", reloaded)
+	}
+
+	// 4. Older binary struct ignoring unknown fields still parses cleanly.
+	var olderBinaryCfg struct {
+		Salt              string `json:"salt"`
+		VerificationToken string `json:"verification_token"`
+		SchemaVersion     int    `json:"schema_version,omitempty"`
+		PasswordBackend   string `json:"password_backend,omitempty"`
+	}
+	if err := json.Unmarshal(raw, &olderBinaryCfg); err != nil {
+		t.Fatalf("older binary unmarshal failed: %v", err)
+	}
+	if olderBinaryCfg.SchemaVersion != 2 || olderBinaryCfg.PasswordBackend != "file" || olderBinaryCfg.VerificationToken != "v2:tok" {
+		t.Fatalf("older binary struct mismatch: %+v", olderBinaryCfg)
+	}
+}
