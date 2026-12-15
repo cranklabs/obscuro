@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="janklabs/obscuro"
+REPO="cranklabs/obscuro"
 INSTALL_DIR="${OBSCURO_INSTALL_DIR:-$HOME/.local/bin}"
 BINARY="obscuro"
 VERSION="${OBSCURO_VERSION:-latest}"

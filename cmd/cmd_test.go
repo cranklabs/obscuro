@@ -3610,7 +3610,7 @@ func TestVerifyCosignSignatureFailsRequireSig(t *testing.T) {
 	}
 }
 
-// TestVerifyCosignSignatureFailsNoRequireSig: cosign found, exits non-zero, requireSig=false → nil (warning only)
+// TestVerifyCosignSignatureFailsNoRequireSig: cosign found, exits non-zero, requireSig=false → error (fail closed)
 func TestVerifyCosignSignatureFailsNoRequireSig(t *testing.T) {
 	setup(t)
 	falsePath, err := exec.LookPath("false")
@@ -3620,11 +3620,11 @@ func TestVerifyCosignSignatureFailsNoRequireSig(t *testing.T) {
 	lookPath = func(name string) (string, error) { return falsePath, nil }
 	var buf bytes.Buffer
 	err = verifyCosignSignature("bin", "sig", "cert", false, &buf)
-	if err != nil {
-		t.Fatalf("expected nil error when cosign fails with requireSig=false, got: %v", err)
+	if err == nil {
+		t.Fatal("expected error when cosign fails even with requireSig=false (fail closed)")
 	}
-	if !strings.Contains(buf.String(), "warning") {
-		t.Fatalf("expected warning in stderr, got: %q", buf.String())
+	if !strings.Contains(err.Error(), "cosign verification failed") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
