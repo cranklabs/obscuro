@@ -14,6 +14,7 @@ import (
 	"github.com/janklabs/obscuro/internal/pwfile"
 	"github.com/janklabs/obscuro/internal/store"
 	"github.com/janklabs/obscuro/internal/version"
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 	"golang.org/x/mod/semver"
 	"golang.org/x/term"
@@ -30,6 +31,15 @@ var Stdout io.Writer = os.Stdout
 // promptPasswordFn is a seam for testing password prompts.
 var promptPasswordFn = promptPassword
 
+// isStderrTTYFn is a seam for testing whether stderr is attached to a terminal.
+var isStderrTTYFn = func() bool {
+	fd := os.Stderr.Fd()
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
+}
+
+// fetchLatestTagFn is a seam for testing background update checks without network calls.
+var fetchLatestTagFn = fetchLatestTag
+
 // updateResult carries the result of a background update check.
 type updateResult struct {
 	latest string
@@ -37,6 +47,56 @@ type updateResult struct {
 }
 
 var updateCh chan updateResult
+
+// isCompletionCommand reports whether cmd is Cobra's shell completion generator
+// ("completion" or any of its shell subcommands) or dynamic completion request
+// ("__complete" / "__completeNoDesc").
+func isCompletionCommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		switch c.Name() {
+		case "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+			return true
+		}
+	}
+	return false
+}
+
+// isCIEnv reports whether the CI environment variable indicates a CI environment.
+func isCIEnv() bool {
+	ci := strings.TrimSpace(os.Getenv("CI"))
+	if ci == "" || ci == "0" || strings.EqualFold(ci, "false") {
+		return false
+	}
+	return true
+}
+
+// shouldCheckForUpdate reports whether PersistentPreRunE should launch a
+// background GitHub release check for cmd.
+func shouldCheckForUpdate(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	if os.Getenv("OBSCURO_NO_UPDATE_CHECK") == "1" {
+		return false
+	}
+	if isCIEnv() {
+		return false
+	}
+	if version.Version == "dev" {
+		return false
+	}
+	if !isStderrTTYFn() {
+		return false
+	}
+	if isCompletionCommand(cmd) {
+		return false
+	}
+	switch cmd.Name() {
+	case "upgrade", "version", "help", "run", "inject", "get", "list":
+		return false
+	}
+	return true
+}
 
 // exitErr is a sentinel error type that carries an explicit OS exit code.
 // Cobra returns 1 by default; exitErr lets auth store signal 2 (non-TTY/cancelled)
@@ -59,37 +119,36 @@ Select secret groups with --namespace/-n (default: default); all share one maste
 
 Secrets are encrypted with Argon2id key derivation and AES-256-GCM.`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		if err := store.ValidateNamespace(namespace); err != nil {
-			return err
+		ensurePostInitCompletions(cmd.Root())
+		updateCh = nil
+
+		if !isCompletionCommand(cmd) && cmd.Name() != "help" {
+			if err := store.ValidateNamespace(namespace); err != nil {
+				return err
+			}
 		}
-		// Skip for commands that already handle versioning.
-		name := cmd.Name()
-		if name == "upgrade" || name == "version" {
+
+		if !shouldCheckForUpdate(cmd) {
 			return nil
 		}
 
-		// Skip if opted out or running a dev build.
-		if os.Getenv("OBSCURO_NO_UPDATE_CHECK") == "1" {
-			return nil
-		}
-		if version.Version == "dev" {
-			return nil
-		}
-
-		updateCh = make(chan updateResult, 1)
+		ch := make(chan updateResult, 1)
+		updateCh = ch
 		go func() {
-			latest, err := fetchLatestTag()
-			updateCh <- updateResult{latest: latest, err: err}
+			latest, err := fetchLatestTagFn()
+			ch <- updateResult{latest: latest, err: err}
 		}()
 		return nil
 	},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {
-		if updateCh == nil {
+		ch := updateCh
+		updateCh = nil
+		if ch == nil {
 			return
 		}
 
 		select {
-		case res := <-updateCh:
+		case res := <-ch:
 			if res.err != nil || res.latest == "" {
 				return
 			}
@@ -106,6 +165,8 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&password, "password", "p", "", "master password (avoids interactive prompt; visible in process list)")
 	rootCmd.PersistentFlags().StringVar(&passwordFile, "password-file", "", "read master password from file (or - for stdin)")
 	rootCmd.PersistentFlags().StringVarP(&namespace, "namespace", "n", store.DefaultNamespace, "secret namespace (all namespaces share the master password)")
+
+	registerCompletions(rootCmd)
 }
 
 // Execute runs the root command.
