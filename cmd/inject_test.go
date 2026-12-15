@@ -25,9 +25,9 @@ func seedVaultSecrets(t *testing.T, plain map[string]string) {
 	key := crypto.DeriveKey(testPassword, salt)
 	encrypted := make(map[string]string, len(plain))
 	for k, v := range plain {
-		enc, err := crypto.Encrypt(key, []byte(v))
+		enc, err := crypto.EncryptSecret(key, []byte(v), store.DefaultNamespace, k)
 		if err != nil {
-			t.Fatalf("Encrypt(%q): %v", k, err)
+			t.Fatalf("EncryptSecret(%q): %v", k, err)
 		}
 		encrypted[k] = enc
 	}

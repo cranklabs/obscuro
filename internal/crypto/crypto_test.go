@@ -1,30 +1,329 @@
 package crypto
 
 import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
+	"strings"
 	"testing"
 )
 
-func TestEncryptDecryptRoundTrip(t *testing.T) {
+// randomKey returns a random 32-byte AES-256 key for tests that exercise
+// AES-GCM / AAD behavior without needing repeated Argon2id derivations.
+func randomKey(t *testing.T) []byte {
+	t.Helper()
+	key := make([]byte, KeySize)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatalf("rand.Read: %v", err)
+	}
+	return key
+}
+
+// encryptLegacyV1 produces a pre-AAD legacy v1 ciphertext:
+// raw base64.StdEncoding(nonce || ciphertext || tag) sealed with nil AAD.
+func encryptLegacyV1(t *testing.T, key, plaintext []byte) string {
+	t.Helper()
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatalf("aes.NewCipher: %v", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatalf("cipher.NewGCM: %v", err)
+	}
+	nonce := make([]byte, NonceSize)
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatalf("rand.Read: %v", err)
+	}
+	sealed := gcm.Seal(nonce, nonce, plaintext, nil)
+	return base64.StdEncoding.EncodeToString(sealed)
+}
+
+func TestSecretAADInjective(t *testing.T) {
+	// Verify exact canonical byte layout:
+	// "obscuro:v2:secret:" || uint64_be(len(ns)) || ns || uint64_be(len(name)) || name
+	got := SecretAAD("default", "API_KEY")
+	var want []byte
+	want = append(want, "obscuro:v2:secret:"...)
+	want = binary.BigEndian.AppendUint64(want, uint64(len("default")))
+	want = append(want, "default"...)
+	want = binary.BigEndian.AppendUint64(want, uint64(len("API_KEY")))
+	want = append(want, "API_KEY"...)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("canonical SecretAAD layout mismatch:\n got: %x\nwant: %x", got, want)
+	}
+
+	type pair struct {
+		ns, name string
+	}
+	pairs := []pair{
+		{"a", "b:c"},
+		{"a:b", "c"},
+		{"a\x00", "b"},
+		{"a", "\x00b"},
+		{"default", "KEY"},
+		{"production", "KEY"},
+		{"default", ""},
+		{"default", "a"},
+		{"", "ab"},
+		{"a", "b"},
+		{"ab", ""},
+		{"", ""},
+		{"default", "日本語"},
+		{"default", "日本語 "},
+		{"ns", "α"},
+		{"ns", "β"},
+		{"verify", ""},
+		{"obscuro:v2:verify", ""},
+	}
+
+	seen := make(map[string]pair, len(pairs))
+	verifyAAD := []byte(aadVerifyToken)
+	for _, p := range pairs {
+		aad := SecretAAD(p.ns, p.name)
+		if bytes.Equal(aad, verifyAAD) {
+			t.Fatalf("SecretAAD(%q, %q) collides with aadVerifyToken", p.ns, p.name)
+		}
+		if prev, dup := seen[string(aad)]; dup {
+			t.Fatalf("SecretAAD collision between (%q, %q) and (%q, %q)", prev.ns, prev.name, p.ns, p.name)
+		}
+		seen[string(aad)] = p
+	}
+}
+
+func TestEncryptDecryptSecretRoundTrip(t *testing.T) {
 	salt, err := GenerateSalt()
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := DeriveKey("testpassword", salt)
-	plaintext := []byte("hello world")
 
-	encrypted, err := Encrypt(key, plaintext)
+	cases := []struct {
+		label     string
+		namespace string
+		name      string
+		plaintext []byte
+	}{
+		{"default ascii", "default", "API_KEY", []byte("hello world")},
+		{"named namespace", "production", "DB_PASSWORD", []byte("s3cr3t!")},
+		{"empty name allowed", "default", "", []byte("env-guard-value")},
+		{"empty plaintext", "default", "EMPTY", []byte{}},
+		{"unicode", "staging", "GREETING_日本語", []byte("héllo 世界")},
+		{"binary", "default", "BIN_KEY", []byte{0, 1, 2, 255, 0}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			encrypted, err := EncryptSecret(key, tc.plaintext, tc.namespace, tc.name)
+			if err != nil {
+				t.Fatalf("EncryptSecret: %v", err)
+			}
+			if !strings.HasPrefix(encrypted, CiphertextVersionPrefix) {
+				t.Fatalf("expected ciphertext prefix %q, got %q", CiphertextVersionPrefix, encrypted)
+			}
+
+			decrypted, err := DecryptSecret(key, encrypted, tc.namespace, tc.name)
+			if err != nil {
+				t.Fatalf("DecryptSecret: %v", err)
+			}
+			if !bytes.Equal(decrypted, tc.plaintext) {
+				t.Fatalf("expected %x, got %x", tc.plaintext, decrypted)
+			}
+		})
+	}
+}
+
+func TestEncryptDecryptSecretEmptyNamespaceRejected(t *testing.T) {
+	key := randomKey(t)
+
+	if _, err := EncryptSecret(key, []byte("val"), "", "API_KEY"); err == nil || !strings.Contains(err.Error(), "namespace must not be empty") {
+		t.Fatalf("expected empty namespace error on EncryptSecret, got %v", err)
+	}
+
+	valid, err := EncryptSecret(key, []byte("val"), "default", "API_KEY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecryptSecret(key, valid, "", "API_KEY"); err == nil || !strings.Contains(err.Error(), "namespace must not be empty") {
+		t.Fatalf("expected empty namespace error on DecryptSecret, got %v", err)
+	}
+}
+
+func TestDecryptSecretRejectsWrongKeyName(t *testing.T) {
+	key := randomKey(t)
+
+	encrypted, err := EncryptSecret(key, []byte("secret-value"), "default", "SECRET_A")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	decrypted, err := Decrypt(key, encrypted)
+	for _, wrongName := range []string{"SECRET_B", "secret_a", "", "SECRET_A "} {
+		if _, err := DecryptSecret(key, encrypted, "default", wrongName); err == nil {
+			t.Fatalf("expected decryption to fail with wrong key name %q", wrongName)
+		}
+	}
+}
+
+func TestDecryptSecretRejectsWrongNamespace(t *testing.T) {
+	key := randomKey(t)
+
+	// Named namespace -> default and another named namespace
+	prodEnc, err := EncryptSecret(key, []byte("prod-secret"), "production", "DB_PASS")
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, wrongNS := range []string{"default", "dev", "staging"} {
+		if _, err := DecryptSecret(key, prodEnc, wrongNS, "DB_PASS"); err == nil {
+			t.Fatalf("expected production ciphertext to fail in namespace %q", wrongNS)
+		}
+	}
 
-	if string(decrypted) != string(plaintext) {
-		t.Fatalf("expected %q, got %q", plaintext, decrypted)
+	// Default namespace -> named namespace
+	defaultEnc, err := EncryptSecret(key, []byte("default-secret"), "default", "DB_PASS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecryptSecret(key, defaultEnc, "production", "DB_PASS"); err == nil {
+		t.Fatal("expected default ciphertext to fail in namespace 'production'")
+	}
+}
+
+func TestDecryptSecretRejectsStrippedV2Prefix(t *testing.T) {
+	key := randomKey(t)
+
+	encrypted, err := EncryptSecret(key, []byte("top-secret"), "production", "API_KEY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stripped := strings.TrimPrefix(encrypted, CiphertextVersionPrefix)
+	if stripped == encrypted {
+		t.Fatalf("ciphertext did not have prefix %q", CiphertextVersionPrefix)
+	}
+
+	if _, err := DecryptSecret(key, stripped, "production", "API_KEY"); err == nil {
+		t.Fatal("expected decryption to fail when v2: prefix is stripped")
+	}
+}
+
+func TestDecryptSecretRejectsUnknownVersionPrefix(t *testing.T) {
+	key := randomKey(t)
+
+	encrypted, err := EncryptSecret(key, []byte("secret"), "default", "KEY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := strings.TrimPrefix(encrypted, CiphertextVersionPrefix)
+
+	for _, bad := range []string{
+		"v3:" + raw,
+		"v1:" + raw,
+		"foo:bar",
+		":" + raw,
+	} {
+		_, err := DecryptSecret(key, bad, "default", "KEY")
+		if err == nil {
+			t.Fatalf("expected error for unknown version prefix %q", bad)
+		}
+		if !strings.Contains(err.Error(), "unsupported ciphertext format version") {
+			t.Fatalf("expected unsupported version error for %q, got: %v", bad, err)
+		}
+	}
+}
+
+func TestVerificationTokenDomainSeparation(t *testing.T) {
+	key := randomKey(t)
+
+	token, err := CreateVerificationToken(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(token, CiphertextVersionPrefix) {
+		t.Fatalf("expected verification token to have prefix %q, got %q", CiphertextVersionPrefix, token)
+	}
+
+	// Direction 1: verification token transplanted into a secret must fail.
+	for _, tc := range []struct{ ns, name string }{
+		{"default", "KEY"},
+		{"default", "obscuro-verify"},
+		{"verify", ""},
+	} {
+		if _, err := DecryptSecret(key, token, tc.ns, tc.name); err == nil {
+			t.Fatalf("expected verification token to fail DecryptSecret(%q, %q)", tc.ns, tc.name)
+		}
+	}
+
+	// Direction 2: secret whose plaintext is "obscuro-verify" must fail VerifyKey.
+	lookalike, err := EncryptSecret(key, []byte(verificationPlaintext), "default", "TOKEN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if VerifyKey(key, lookalike) {
+		t.Fatal("expected VerifyKey to reject a secret ciphertext even with matching plaintext")
+	}
+
+	// Stripping "v2:" from a v2 verification token must fail VerifyKey.
+	stripped := strings.TrimPrefix(token, CiphertextVersionPrefix)
+	if VerifyKey(key, stripped) {
+		t.Fatal("expected VerifyKey to fail when v2: prefix is stripped from verification token")
+	}
+
+	// Unknown version prefix on verification token must fail VerifyKey.
+	if VerifyKey(key, "v3:"+stripped) {
+		t.Fatal("expected VerifyKey to fail for unknown version prefix")
+	}
+}
+
+func TestBackwardCompatLegacyV1Secret(t *testing.T) {
+	key := randomKey(t)
+	wrongKey := randomKey(t)
+	plaintext := []byte("legacy-secret-value")
+
+	legacyEnc := encryptLegacyV1(t, key, plaintext)
+	if strings.Contains(legacyEnc, ":") {
+		t.Fatalf("legacy v1 ciphertext unexpectedly contains colon: %q", legacyEnc)
+	}
+
+	// Readable under default and named namespaces.
+	for _, tc := range []struct{ ns, name string }{
+		{"default", "API_KEY"},
+		{"production", "API_KEY"},
+	} {
+		got, err := DecryptSecret(key, legacyEnc, tc.ns, tc.name)
+		if err != nil {
+			t.Fatalf("DecryptSecret legacy v1 (%q, %q): %v", tc.ns, tc.name, err)
+		}
+		if !bytes.Equal(got, plaintext) {
+			t.Fatalf("legacy v1 plaintext mismatch: got %q, want %q", got, plaintext)
+		}
+	}
+
+	// Wrong key must still fail.
+	if _, err := DecryptSecret(wrongKey, legacyEnc, "default", "API_KEY"); err == nil {
+		t.Fatal("expected legacy v1 decryption to fail with wrong key")
+	}
+
+	// Prepending "v2:" to a legacy v1 ciphertext must fail (strict no-fallback rule).
+	if _, err := DecryptSecret(key, CiphertextVersionPrefix+legacyEnc, "default", "API_KEY"); err == nil {
+		t.Fatal("expected v2:-prefixed legacy ciphertext to fail without falling back to nil AAD")
+	}
+}
+
+func TestBackwardCompatLegacyV1VerificationToken(t *testing.T) {
+	key := randomKey(t)
+	wrongKey := randomKey(t)
+
+	legacyToken := encryptLegacyV1(t, key, []byte(verificationPlaintext))
+	if !VerifyKey(key, legacyToken) {
+		t.Fatal("expected VerifyKey to accept legacy v1 verification token")
+	}
+	if VerifyKey(wrongKey, legacyToken) {
+		t.Fatal("expected VerifyKey to reject legacy v1 token with wrong key")
+	}
+	if VerifyKey(key, CiphertextVersionPrefix+legacyToken) {
+		t.Fatal("expected VerifyKey to reject v2:-prefixed legacy v1 token (no nil-AAD fallback)")
 	}
 }
 
@@ -33,12 +332,12 @@ func TestDecryptWrongKey(t *testing.T) {
 	key1 := DeriveKey("password1", salt)
 	key2 := DeriveKey("password2", salt)
 
-	encrypted, err := Encrypt(key1, []byte("secret"))
+	encrypted, err := EncryptSecret(key1, []byte("secret"), "default", "KEY")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = Decrypt(key2, encrypted)
+	_, err = DecryptSecret(key2, encrypted, "default", "KEY")
 	if err == nil {
 		t.Fatal("expected decryption to fail with wrong key")
 	}
@@ -48,8 +347,14 @@ func TestEncryptProducesDifferentCiphertexts(t *testing.T) {
 	salt, _ := GenerateSalt()
 	key := DeriveKey("password", salt)
 
-	e1, _ := Encrypt(key, []byte("same"))
-	e2, _ := Encrypt(key, []byte("same"))
+	e1, err := EncryptSecret(key, []byte("same"), "default", "KEY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := EncryptSecret(key, []byte("same"), "default", "KEY")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if e1 == e2 {
 		t.Fatal("identical plaintexts should produce different ciphertexts due to random nonce")
@@ -105,12 +410,15 @@ func TestEncryptOutputSize(t *testing.T) {
 	key := DeriveKey("password", salt)
 	plaintext := []byte("test message")
 
-	encrypted, err := Encrypt(key, plaintext)
+	encrypted, err := EncryptSecret(key, plaintext, "default", "KEY")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.HasPrefix(encrypted, CiphertextVersionPrefix) {
+		t.Fatalf("expected prefix %q, got %q", CiphertextVersionPrefix, encrypted)
+	}
 
-	decoded, err := base64.StdEncoding.DecodeString(encrypted)
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(encrypted, CiphertextVersionPrefix))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +433,10 @@ func TestDecryptInvalidBase64(t *testing.T) {
 	salt, _ := GenerateSalt()
 	key := DeriveKey("password", salt)
 
-	_, err := Decrypt(key, "not-valid-base64!!!")
-	if err == nil {
-		t.Fatal("expected error decrypting invalid base64")
+	for _, bad := range []string{"not-valid-base64!!!", "v2:not-valid-base64!!!"} {
+		if _, err := DecryptSecret(key, bad, "default", "KEY"); err == nil {
+			t.Fatalf("expected error decrypting invalid base64 %q", bad)
+		}
 	}
 }
 
@@ -136,9 +445,10 @@ func TestDecryptTooShort(t *testing.T) {
 	key := DeriveKey("password", salt)
 
 	shortData := base64.StdEncoding.EncodeToString(make([]byte, NonceSize-1))
-	_, err := Decrypt(key, shortData)
-	if err == nil {
-		t.Fatal("expected error for ciphertext too short")
+	for _, bad := range []string{shortData, CiphertextVersionPrefix + shortData, CiphertextVersionPrefix} {
+		if _, err := DecryptSecret(key, bad, "default", "KEY"); err == nil {
+			t.Fatalf("expected error for ciphertext too short %q", bad)
+		}
 	}
 }
 
@@ -147,12 +457,12 @@ func TestDecryptTamperedCiphertext(t *testing.T) {
 	key := DeriveKey("password", salt)
 	plaintext := []byte("secret message")
 
-	encrypted, err := Encrypt(key, plaintext)
+	encrypted, err := EncryptSecret(key, plaintext, "default", "KEY")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	data, err := base64.StdEncoding.DecodeString(encrypted)
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(encrypted, CiphertextVersionPrefix))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,8 +471,8 @@ func TestDecryptTamperedCiphertext(t *testing.T) {
 		data[NonceSize] ^= 0xFF
 	}
 
-	tampered := base64.StdEncoding.EncodeToString(data)
-	_, err = Decrypt(key, tampered)
+	tampered := CiphertextVersionPrefix + base64.StdEncoding.EncodeToString(data)
+	_, err = DecryptSecret(key, tampered, "default", "KEY")
 	if err == nil {
 		t.Fatal("expected error decrypting tampered ciphertext")
 	}
@@ -172,8 +482,7 @@ func TestVerifyKeyMalformedEmpty(t *testing.T) {
 	salt, _ := GenerateSalt()
 	key := DeriveKey("password", salt)
 
-	result := VerifyKey(key, "")
-	if result {
+	if VerifyKey(key, "") {
 		t.Fatal("expected VerifyKey to return false for empty token")
 	}
 }
@@ -182,9 +491,10 @@ func TestVerifyKeyMalformedInvalidBase64(t *testing.T) {
 	salt, _ := GenerateSalt()
 	key := DeriveKey("password", salt)
 
-	result := VerifyKey(key, "!!!notbase64")
-	if result {
-		t.Fatal("expected VerifyKey to return false for invalid base64")
+	for _, bad := range []string{"!!!notbase64", "v2:!!!notbase64"} {
+		if VerifyKey(key, bad) {
+			t.Fatalf("expected VerifyKey to return false for invalid base64 %q", bad)
+		}
 	}
 }
 
@@ -193,9 +503,10 @@ func TestVerifyKeyMalformedTooShort(t *testing.T) {
 	key := DeriveKey("password", salt)
 
 	shortToken := base64.StdEncoding.EncodeToString(make([]byte, NonceSize-1))
-	result := VerifyKey(key, shortToken)
-	if result {
-		t.Fatal("expected VerifyKey to return false for token too short")
+	for _, bad := range []string{shortToken, CiphertextVersionPrefix + shortToken} {
+		if VerifyKey(key, bad) {
+			t.Fatalf("expected VerifyKey to return false for token too short %q", bad)
+		}
 	}
 }
 
@@ -208,7 +519,7 @@ func TestVerifyKeyTamperedToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := base64.StdEncoding.DecodeString(token)
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(token, CiphertextVersionPrefix))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,43 +528,15 @@ func TestVerifyKeyTamperedToken(t *testing.T) {
 		data[NonceSize] ^= 0xFF
 	}
 
-	tampered := base64.StdEncoding.EncodeToString(data)
-	result := VerifyKey(key, tampered)
-	if result {
+	tampered := CiphertextVersionPrefix + base64.StdEncoding.EncodeToString(data)
+	if VerifyKey(key, tampered) {
 		t.Fatal("expected VerifyKey to return false for tampered token")
-	}
-}
-
-func TestBinaryRoundtrip(t *testing.T) {
-	salt, _ := GenerateSalt()
-	key := DeriveKey("password", salt)
-
-	plaintext := []byte{0, 1, 2, 255, 0}
-
-	encrypted, err := Encrypt(key, plaintext)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	decrypted, err := Decrypt(key, encrypted)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(decrypted) != len(plaintext) {
-		t.Fatalf("expected %d bytes, got %d", len(plaintext), len(decrypted))
-	}
-
-	for i, b := range plaintext {
-		if decrypted[i] != b {
-			t.Fatalf("byte mismatch at index %d: expected %d, got %d", i, b, decrypted[i])
-		}
 	}
 }
 
 func TestEncryptWithInvalidKeySize(t *testing.T) {
 	invalidKey := []byte("tooshort")
-	_, err := Encrypt(invalidKey, []byte("test"))
+	_, err := EncryptSecret(invalidKey, []byte("test"), "default", "KEY")
 	if err == nil {
 		t.Fatal("expected error with invalid key size")
 	}
@@ -263,10 +546,13 @@ func TestDecryptWithInvalidKeySize(t *testing.T) {
 	salt, _ := GenerateSalt()
 	key := DeriveKey("password", salt)
 	plaintext := []byte("test")
-	encrypted, _ := Encrypt(key, plaintext)
+	encrypted, err := EncryptSecret(key, plaintext, "default", "KEY")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	invalidKey := []byte("tooshort")
-	_, err := Decrypt(invalidKey, encrypted)
+	_, err = DecryptSecret(invalidKey, encrypted, "default", "KEY")
 	if err == nil {
 		t.Fatal("expected error with invalid key size")
 	}

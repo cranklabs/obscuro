@@ -47,7 +47,7 @@ Place Obscuro flags before -- and the command and its arguments after it.`,
 			if name == "" || strings.ContainsAny(name, "=\x00") {
 				return fmt.Errorf("secret %q cannot be used as an environment variable: name is empty or contains '=' or NUL", name)
 			}
-			value, err := crypto.Decrypt(key, secrets[name])
+			value, err := crypto.DecryptSecret(key, secrets[name], namespace, name)
 			if err != nil {
 				return fmt.Errorf("decrypting secret %q: %w", name, err)
 			}

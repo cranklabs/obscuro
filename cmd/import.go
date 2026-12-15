@@ -93,20 +93,19 @@ var importCmd = &cobra.Command{
 		}
 		var added, overwritten, skipped int
 		for _, k := range append(newKeys, existingKeys...) {
-			plaintext := parsed[k]
-			enc, err := crypto.Encrypt(key, []byte(plaintext))
+			_, exists := existing[k]
+			if exists && action == "skip" {
+				skipped++
+				continue
+			}
+			enc, err := crypto.EncryptSecret(key, []byte(parsed[k]), namespace, k)
 			if err != nil {
 				return fmt.Errorf("encrypting %q: %w", k, err)
 			}
-			if _, exists := existing[k]; exists {
-				if action == "skip" {
-					skipped++
-					continue
-				}
-				merged[k] = enc
+			merged[k] = enc
+			if exists {
 				overwritten++
 			} else {
-				merged[k] = enc
 				added++
 			}
 		}

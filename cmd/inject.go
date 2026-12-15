@@ -67,7 +67,7 @@ be resolved; in strict mode no output is written to stdout on failure.`,
 				unresolved = append(unresolved, name)
 				continue
 			}
-			plain, err := crypto.Decrypt(key, enc)
+			plain, err := crypto.DecryptSecret(key, enc, namespace, name)
 			if err != nil {
 				return fmt.Errorf("decrypting '%s': %w", name, err)
 			}

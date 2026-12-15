@@ -31,7 +31,7 @@ var getCmd = &cobra.Command{
 			return fmt.Errorf("secret '%s' not found in namespace '%s'", name, namespace)
 		}
 
-		plaintext, err := crypto.Decrypt(key, encrypted)
+		plaintext, err := crypto.DecryptSecret(key, encrypted, namespace, name)
 		if err != nil {
 			return fmt.Errorf("decrypting secret: %w", err)
 		}
