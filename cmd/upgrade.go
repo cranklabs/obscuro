@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -137,15 +138,26 @@ func runUpgradeFromURLs(currentVersion, latestTagAPIURL, downloadBaseURL, releas
 
 	sigErr := downloadFile(sigURL, sigPath)
 	certErr := downloadFile(certURL, certPath)
-	if sigErr != nil || certErr != nil {
-		if requireSig {
-			return fmt.Errorf("cosign signature artifacts unavailable for %s (set --require-signature=false or unset OBSCURO_REQUIRE_COSIGN to bypass)", assetName)
-		}
-		fmt.Fprintln(upgradeStderr, "note: no cosign signature available for this release (acceptable for legacy releases; opt into enforcement with --require-signature)")
-	} else {
+	switch {
+	case sigErr == nil && certErr == nil:
 		if err := verifyCosignSignature(assetPath, sigPath, certPath, requireSig, upgradeStderr); err != nil {
 			return err
 		}
+	case isHTTPNotFound(sigErr) && isHTTPNotFound(certErr):
+		if requireSig {
+			return fmt.Errorf("cosign signature artifacts unavailable for %s (sig: %w; cert: %w; set --require-signature=false or unset OBSCURO_REQUIRE_COSIGN to bypass)", assetName, sigErr, certErr)
+		}
+		fmt.Fprintln(upgradeStderr, "note: no cosign signature available for this release; falling back to SHA-256 checksum only (acceptable for legacy releases; opt into enforcement with --require-signature)")
+	case sigErr == nil && isHTTPNotFound(certErr):
+		return fmt.Errorf("incomplete cosign signature artifacts for %s: cosign signature artifacts unavailable (certificate missing: %w)", assetName, certErr)
+	case isHTTPNotFound(sigErr) && certErr == nil:
+		return fmt.Errorf("incomplete cosign signature artifacts for %s: cosign signature artifacts unavailable (signature missing: %w)", assetName, sigErr)
+	case sigErr != nil && certErr != nil:
+		return fmt.Errorf("downloading cosign signature artifacts for %s failed (sig: %w; cert: %w)", assetName, sigErr, certErr)
+	case sigErr != nil:
+		return fmt.Errorf("downloading cosign signature for %s failed: %w", assetName, sigErr)
+	default:
+		return fmt.Errorf("downloading cosign certificate for %s failed: %w", assetName, certErr)
 	}
 
 	if err := os.Chmod(assetPath, 0o755); err != nil {
@@ -181,7 +193,7 @@ func verifyCosignSignature(binaryPath, sigPath, certPath string, requireSig bool
 		if requireSig {
 			return fmt.Errorf("cosign binary required for signature verification but not in PATH; install from https://github.com/sigstore/cosign/releases or unset OBSCURO_REQUIRE_COSIGN: %w", err)
 		}
-		fmt.Fprintln(stderr, "note: cosign not in PATH; skipping signature verification (install cosign for stronger supply-chain guarantees)")
+		fmt.Fprintln(stderr, "note: cosign not in PATH; skipping signature verification and falling back to SHA-256 checksum only (install cosign for stronger supply-chain guarantees)")
 		return nil
 	}
 	cmd := exec.Command(path, "verify-blob",
@@ -192,7 +204,11 @@ func verifyCosignSignature(binaryPath, sigPath, certPath string, requireSig bool
 		binaryPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("cosign verification failed: %s: %w", strings.TrimSpace(string(out)), err)
+		detail := strings.TrimSpace(string(out))
+		if detail == "" {
+			return fmt.Errorf("cosign verification failed: %w", err)
+		}
+		return fmt.Errorf("cosign verification failed: %s: %w", detail, err)
 	}
 	fmt.Fprintln(stderr, "cosign signature verified")
 	return nil
@@ -216,6 +232,21 @@ func assetNameFor(tag, goos, goarch string) (string, error) {
 	return fmt.Sprintf("obscuro-%s-%s-%s%s", tag, goos, goarch, ext), nil
 }
 
+type httpStatusError struct {
+	url        string
+	statusCode int
+	status     string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("GET %s: %s", e.url, e.status)
+}
+
+func isHTTPNotFound(err error) bool {
+	var statusErr *httpStatusError
+	return errors.As(err, &statusErr) && statusErr.statusCode == http.StatusNotFound
+}
+
 func downloadFile(url, dst string) error {
 	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Get(url)
@@ -225,19 +256,19 @@ func downloadFile(url, dst string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", url, resp.Status)
+		return &httpStatusError{url: url, statusCode: resp.StatusCode, status: resp.Status}
 	}
 
 	f, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
 	if _, err := io.Copy(f, resp.Body); err != nil {
+		f.Close()
 		return err
 	}
-	return nil
+	return f.Close()
 }
 
 func verifyChecksum(filePath, sumsPath, name string) error {
