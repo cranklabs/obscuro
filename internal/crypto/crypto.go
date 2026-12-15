@@ -100,19 +100,60 @@ func encryptWithAAD(key, plaintext, aad []byte) (string, error) {
 	return CiphertextVersionPrefix + base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
+// CiphertextFormat identifies the wire format version of an encoded ciphertext.
+type CiphertextFormat int
+
+const (
+	// FormatLegacyV1 is an unprefixed pre-AAD ciphertext sealed with nil AAD.
+	FormatLegacyV1 CiphertextFormat = iota
+	// FormatV2 is a "v2:"-prefixed ciphertext sealed with canonical AAD.
+	FormatV2
+)
+
+// String returns a human-readable label for the ciphertext format.
+func (f CiphertextFormat) String() string {
+	switch f {
+	case FormatLegacyV1:
+		return "v1"
+	case FormatV2:
+		return "v2"
+	default:
+		return "unknown"
+	}
+}
+
+// ClassifyCiphertext determines the wire format of an encoded ciphertext using
+// the same version-prefix rule as decryption:
+//   - No ':' separator: FormatLegacyV1 (unprefixed base64, nil AAD)
+//   - "v2:" prefix: FormatV2 (canonical AAD)
+//   - Any other "<prefix>:": error ("unsupported ciphertext format version ...")
+func ClassifyCiphertext(encoded string) (CiphertextFormat, error) {
+	format, _, err := parseCiphertext(encoded)
+	return format, err
+}
+
+func parseCiphertext(encoded string) (CiphertextFormat, string, error) {
+	prefix, rest, hasColon := strings.Cut(encoded, ":")
+	if !hasColon {
+		return FormatLegacyV1, encoded, nil
+	}
+	if prefix != ciphertextVersionV2 {
+		return 0, "", fmt.Errorf("unsupported ciphertext format version %q — upgrade obscuro", prefix)
+	}
+	return FormatV2, rest, nil
+}
+
 // decryptWithAAD decrypts an encoded AES-256-GCM ciphertext. Versioned ("v2:")
 // ciphertexts are authenticated strictly against aad without falling back to
 // nil AAD. Legacy unprefixed v1 ciphertexts (containing no ':') are decrypted
 // with nil AAD for backward compatibility with existing vaults.
 func decryptWithAAD(key []byte, encoded string, aad []byte) ([]byte, error) {
-	payload := encoded
+	format, payload, err := parseCiphertext(encoded)
+	if err != nil {
+		return nil, err
+	}
 	var effectiveAAD []byte
-
-	if prefix, rest, hasColon := strings.Cut(encoded, ":"); hasColon {
-		if prefix != ciphertextVersionV2 {
-			return nil, fmt.Errorf("unsupported ciphertext format version %q — upgrade obscuro", prefix)
-		}
-		payload = rest
+	if format == FormatV2 {
 		effectiveAAD = aad
 	}
 

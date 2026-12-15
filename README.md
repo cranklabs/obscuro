@@ -278,6 +278,23 @@ OBSCURO_PASSWORD=mypassword obscuro import secrets.env --on-conflict=skip
 # Import complete: 2 added, 0 overwritten, 0 skipped.
 ```
 
+### `obscuro migrate`
+
+Upgrades legacy v1 ciphertexts to the v2 AAD format, binding each secret to its namespace and key name and upgrading `config.json`'s verification token.
+
+```bash
+# Audit vault format without a password or writing files
+obscuro migrate --dry-run
+
+# Migrate the entire vault (config.json, default, and all named namespaces)
+obscuro migrate
+
+# Migrate a single namespace only (leaves config.json and other namespaces untouched)
+obscuro migrate -n production
+```
+
+Live migration validates and re-encrypts all legacy entries in memory before writing any file. Already-v2 entries are preserved untouched (zero nonce churn), and re-running `obscuro migrate` on an up-to-date vault modifies no files.
+
 ### `obscuro version`
 
 Prints the current version.
@@ -314,6 +331,7 @@ obscuro auth status   # Check if keychain has a stored password
 | `--namespace` | `-n` | Secret commands | Select a secret namespace (default: `default`) |
 | `--value` | | `set` only | Secret value (skips interactive prompt) |
 | `--value-file` | | `set` only | Read secret value from file (use `-` for stdin) |
+| `--dry-run` | | `migrate` only | Inspect vault format without decrypting, prompting, or writing files |
 
 > **Security note:** `--password` and `--value` pass secrets as command-line arguments, which are visible to other users on the system via `ps` or `/proc`. Prefer `--password-file`, `--value-file`, the OS keychain, or the `OBSCURO_PASSWORD` environment variable on shared systems.
 

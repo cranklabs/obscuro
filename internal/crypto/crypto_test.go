@@ -557,3 +557,76 @@ func TestDecryptWithInvalidKeySize(t *testing.T) {
 		t.Fatal("expected error with invalid key size")
 	}
 }
+
+func TestClassifyCiphertext(t *testing.T) {
+	key := randomKey(t)
+	v2Secret, err := EncryptSecret(key, []byte("secret"), "default", "KEY")
+	if err != nil {
+		t.Fatalf("EncryptSecret: %v", err)
+	}
+	v2Token, err := CreateVerificationToken(key)
+	if err != nil {
+		t.Fatalf("CreateVerificationToken: %v", err)
+	}
+	v1Secret := encryptLegacyV1(t, key, []byte("legacy"))
+
+	validCases := []struct {
+		label   string
+		encoded string
+		want    CiphertextFormat
+		wantStr string
+	}{
+		{"legacy v1 ciphertext", v1Secret, FormatLegacyV1, "v1"},
+		{"empty string has no colon", "", FormatLegacyV1, "v1"},
+		{"unprefixed base64 payload", "YWJjZGVm", FormatLegacyV1, "v1"},
+		{"v2 secret ciphertext", v2Secret, FormatV2, "v2"},
+		{"v2 verification token", v2Token, FormatV2, "v2"},
+		{"v2 prefix with empty payload", "v2:", FormatV2, "v2"},
+	}
+
+	for _, tc := range validCases {
+		t.Run(tc.label, func(t *testing.T) {
+			got, err := ClassifyCiphertext(tc.encoded)
+			if err != nil {
+				t.Fatalf("ClassifyCiphertext(%q) unexpected error: %v", tc.encoded, err)
+			}
+			if got != tc.want {
+				t.Fatalf("ClassifyCiphertext(%q) = %v, want %v", tc.encoded, got, tc.want)
+			}
+			if got.String() != tc.wantStr {
+				t.Fatalf("CiphertextFormat(%d).String() = %q, want %q", got, got.String(), tc.wantStr)
+			}
+		})
+	}
+
+	if got := CiphertextFormat(99).String(); got != "unknown" {
+		t.Fatalf("unknown format String() = %q, want %q", got, "unknown")
+	}
+
+	invalidCases := []struct {
+		label      string
+		encoded    string
+		wantPrefix string
+	}{
+		{"future v3 prefix", "v3:YWJj", `"v3"`},
+		{"explicit v1 prefix", "v1:YWJj", `"v1"`},
+		{"unknown prefix", "foo:bar", `"foo"`},
+		{"empty prefix before colon", ":YWJj", `""`},
+		{"bare colon", ":", `""`},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.label, func(t *testing.T) {
+			_, err := ClassifyCiphertext(tc.encoded)
+			if err == nil {
+				t.Fatalf("ClassifyCiphertext(%q) expected error, got nil", tc.encoded)
+			}
+			if !strings.Contains(err.Error(), "unsupported ciphertext format version "+tc.wantPrefix) {
+				t.Fatalf("ClassifyCiphertext(%q) error = %v, want unsupported ciphertext format version %s", tc.encoded, err, tc.wantPrefix)
+			}
+			if !strings.Contains(err.Error(), "upgrade obscuro") {
+				t.Fatalf("ClassifyCiphertext(%q) error = %v, want upgrade obscuro hint", tc.encoded, err)
+			}
+		})
+	}
+}
