@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.16.0](https://github.com/cranklabs/obscuro/compare/v1.15.0...v1.16.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** add --json output to list and auth status and make empty list script-safe ([#51](https://github.com/cranklabs/obscuro/issues/51)) ([b8d084b](https://github.com/cranklabs/obscuro/commit/b8d084be951c65b495bea7c71b6f91f36fb69a69))
+* **crypto:** add strict v2-only AAD enforcement and migrate --json/--exit-code/--enforce-v2 ([#50](https://github.com/cranklabs/obscuro/issues/50)) ([e87aadb](https://github.com/cranklabs/obscuro/commit/e87aadb44f2a4f212abb52407f427308fcb371e3))
+* **inject:** add passwordless --check validation and skip auth when no placeholders exist ([#45](https://github.com/cranklabs/obscuro/issues/45)) ([8da471d](https://github.com/cranklabs/obscuro/commit/8da471d657f3a9a30f0928e7be41c4380cdd4f47))
+* **keys:** add AAD-safe obscuro mv and namespace delete commands ([#48](https://github.com/cranklabs/obscuro/issues/48)) ([1b7a035](https://github.com/cranklabs/obscuro/commit/1b7a035df8a0cf30fb3bcd3ae7d308a23b16fd38))
+* **rekey:** add obscuro rekey command to rotate master password and salt ([#49](https://github.com/cranklabs/obscuro/issues/49)) ([aec70b1](https://github.com/cranklabs/obscuro/commit/aec70b16b541971d64a53c03773381e211067e8e))
+* **set:** add in-process secret generation via --generate ([#46](https://github.com/cranklabs/obscuro/issues/46)) ([38d372e](https://github.com/cranklabs/obscuro/commit/38d372e5c91ad370a75d726974bba6d436ba6ec0))
+
+
+### Bug Fixes
+
+* **cli:** skip update check on completion/piped commands and add dynamic shell completions ([#52](https://github.com/cranklabs/obscuro/issues/52)) ([b6fc1c5](https://github.com/cranklabs/obscuro/commit/b6fc1c57965eb689582534e317d0a5d24aa440d0))
+* **init:** honor --password-file and OBSCURO_PASSWORD for headless init ([#43](https://github.com/cranklabs/obscuro/issues/43)) ([cc90b1a](https://github.com/cranklabs/obscuro/commit/cc90b1a3872962deec49e2b09e24c426d5505aed))
+* **run:** strip OBSCURO_PASSWORD from child env, add --no-override, and silence child exit error ([#47](https://github.com/cranklabs/obscuro/issues/47)) ([0bb6530](https://github.com/cranklabs/obscuro/commit/0bb65302aaa695193fd1c443f801fb0be8f81328))
+
 ## [1.15.0](https://github.com/cranklabs/obscuro/compare/v1.14.0...v1.15.0) (2026-12-15)
 
 
