@@ -29,7 +29,7 @@ All secrets are encrypted with **AES-256-GCM** (authenticated encryption):
   "obscuro:v2:secret:" || uint64_be(len(namespace)) || namespace || uint64_be(len(key)) || key
   ```
 
-- **Legacy v1 compatibility:** existing unprefixed ciphertexts (`<base64(nonce || ciphertext || tag)>`, `nil` AAD) continue to decrypt seamlessly on read. Writing or updating a key (`set`, `edit`, `import`) automatically upgrades that entry to `"v2:"` without changing `config.json`'s `schema_version` (`2`).
+- **Legacy v1 compatibility:** existing unprefixed ciphertexts (`<base64(nonce || ciphertext || tag)>`, `nil` AAD) continue to decrypt seamlessly on read. Writing or updating a key (`set`, `edit`, `import`) automatically upgrades that entry to `"v2:"` without changing `config.json`'s `schema_version`.
 
 GCM gives you both confidentiality and integrity — if anyone tampers with the ciphertext, or swaps a `"v2:"` ciphertext to another key name or namespace, decryption fails.
 
@@ -59,6 +59,6 @@ During `init`, Obscuro encrypts the string `"obscuro-verify"` and saves it as `v
 
 - Pick a strong master password — 16+ characters
 - Use the OS keychain (`obscuro auth store --backend=keychain`) when available so the master password never touches disk as plaintext
-- On headless hosts, minimal containers, or CI where no keychain is available, use the managed password-file backend (`obscuro auth store --backend=file`), which writes an atomic mode `0600` file under a `0700` directory at `${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` (where `<hash>` is the first 16 hex characters of `sha256(salt)`; `%APPDATA%\obscuro\vaults\<hash>.pw` on Windows) and requires an absolute `HOME` or `XDG_CONFIG_HOME` path — or pass `--password-file` / `OBSCURO_PASSWORD` from a secrets manager
+- On headless hosts, minimal containers, or CI where no keychain is available, use the managed password-file backend (`obscuro auth store --backend=file`), which writes an atomic mode `0600` file under a `0700` directory at `${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` (where `<hash>` is the first 16 hex characters of `sha256(base64-encoded salt)`; `%APPDATA%\obscuro\vaults\<hash>.pw` on Windows) and requires an absolute `HOME` or `XDG_CONFIG_HOME` path — or pass `--password-file` / `OBSCURO_PASSWORD` from a secrets manager
 - Rotate secrets with `obscuro set KEY` using new values (which also upgrades legacy v1 entries to `"v2:"`)
 - Keep `.obscuro/` committed — secret values are encrypted (secret names and namespace names remain public metadata)

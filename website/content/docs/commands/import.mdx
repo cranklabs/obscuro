@@ -21,7 +21,7 @@ Global flags (`-n` / `--namespace`, `-p` / `--password`, `--password-file`) also
 
 ## Parsing and Validation
 
-Obscuro parses the file with `godotenv.Read` without loading values into the process environment. Standard `.env` syntax (comments, quoted values, `export KEY=VALUE`) is supported.
+Obscuro reads standard `.env` syntax (comments, quoted values, `export KEY=VALUE`) directly from the file without loading values into your process environment.
 
 Before any secret is written, every entry is validated:
 
@@ -42,7 +42,7 @@ Found 3 new secrets and 2 pre-existing secrets in .env.
 
 When stdin is an interactive terminal, Obscuro launches a selector (`↑`/`↓` or `k`/`j` to navigate, `Enter` to confirm, `q`/`Esc`/`Ctrl+C` to cancel):
 
-- **When pre-existing keys exist:** choose between `Import new secrets only` (`new-only`), `Import new and overwrite existing` (`overwrite`), or `Cancel` (`cancel`).
+- **When pre-existing keys exist:** choose between `Import new secrets only`, `Import new and overwrite existing`, or `Cancel`.
 - **When all keys are new:** choose between `Import <N> new secret(s)` or `Cancel`.
 
 Cancelling prints `Import cancelled. No changes made.` to stderr and exits with code `0`.

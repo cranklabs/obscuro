@@ -77,9 +77,8 @@ Website is built by a separate workflow. release-please ignores commits that onl
 | `store.LoadNamespaceSecrets` / `Save...`     | `internal/store/namespace.go` | Per-namespace secret I/O (`default` → `secrets.json`, named → `namespaces/<name>.json`)           |
 | `pwfile.Read` / `Write` / `Delete`           | `internal/pwfile/pwfile.go` | Atomic `0600` managed password-file backend (requires absolute config/home dir)                     |
 | `crypto.DeriveKey`                           | `internal/crypto/crypto.go` | Argon2id(t=3, mem=64MiB, lanes=4, 16-byte salt) → 32-byte key                                       |
-| `crypto.EncryptSecret` / `DecryptSecret`     | `internal/crypto/crypto.go` | AES-256-GCM `"v2:"` AAD-bound secret encryption (binds namespace + key; falls back to legacy v1 on read) |
-| `crypto.Encrypt` / `Decrypt`                 | `internal/crypto/crypto.go` | Low-level AES-256-GCM helpers                                                                       |
-| `crypto.VerifyKey`                           | `internal/crypto/crypto.go` | Decrypts `verification_token` (`"obscuro:v2:verify"` AAD on v2 tokens, v1 fallback) to gate password |
+| `crypto.EncryptSecret` / `DecryptSecret`     | `internal/crypto/crypto.go` | AES-256-GCM `"v2:"` AAD-bound secret encryption (binds namespace + key; reads legacy unprefixed v1 ciphertexts for backward compatibility; `"v2:"` never falls back to `nil` AAD) |
+| `crypto.VerifyKey`                           | `internal/crypto/crypto.go` | Decrypts `verification_token` (`"obscuro:v2:verify"` AAD on v2 tokens, legacy unprefixed v1 fallback) to gate password |
 
 ## Conventions
 

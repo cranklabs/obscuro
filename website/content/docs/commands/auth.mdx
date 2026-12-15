@@ -8,7 +8,7 @@ description: Manage stored master password across OS keychain and managed passwo
 `obscuro auth` supports two password storage backends so you don't have to re-enter your master password on every command:
 
 - **OS keychain** (`keychain`) — uses the [Secret Service API](https://specifications.freedesktop.org/secret-service-spec/latest/) on Linux, Keychain on macOS, and Credential Manager on Windows.
-- **Managed password file** (`file`) — writes an atomic mode `0600` file inside a `0700` directory at `${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` on Unix/macOS (`%APPDATA%\obscuro\vaults\<hash>.pw` on Windows), where `<hash>` is the first 16 hex characters of `sha256(salt)`. Requires an absolute `HOME` or `XDG_CONFIG_HOME` path.
+- **Managed password file** (`file`) — writes an atomic mode `0600` file inside a `0700` directory at `${XDG_CONFIG_HOME:-~/.config}/obscuro/vaults/<hash>.pw` on Unix/macOS (`%APPDATA%\obscuro\vaults\<hash>.pw` on Windows), where `<hash>` is the first 16 hex characters of `sha256(base64-encoded salt)`. Requires an absolute `HOME` or `XDG_CONFIG_HOME` path.
 
 ### Linux
 
