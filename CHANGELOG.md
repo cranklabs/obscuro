@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.17.0](https://github.com/cranklabs/obscuro/compare/v1.16.0...v1.17.0) (2026-12-16)
+
+
+### Features
+
+* **dist:** add fail-closed cosign verification to install.sh and publish official Agent Skill ([#60](https://github.com/cranklabs/obscuro/issues/60)) ([2b75b79](https://github.com/cranklabs/obscuro/commit/2b75b79e13735cc8d28817e907bd32ec07838c30))
+
+
+### Bug Fixes
+
+* **crypto:** enforce strict v2 ciphertext policy in mv and rekey ([#76](https://github.com/cranklabs/obscuro/issues/76)) ([bb016ba](https://github.com/cranklabs/obscuro/commit/bb016baaf90d43682656e6e3c1b9c24144e8b959))
+* **deps:** bump github.com/charmbracelet/bubbles from 1.0.0 to 1.0.1 ([#66](https://github.com/cranklabs/obscuro/issues/66)) ([c14a261](https://github.com/cranklabs/obscuro/commit/c14a261612a4a69bfca4594258036d4fb26cad2b))
+* **deps:** bump github.com/charmbracelet/bubbletea from 1.3.10 to 1.3.11 ([#68](https://github.com/cranklabs/obscuro/issues/68)) ([ee79f92](https://github.com/cranklabs/obscuro/commit/ee79f9226f0b049a28488d609894670e72f2108e))
+* **deps:** bump github.com/charmbracelet/lipgloss from 1.1.0 to 1.1.1 ([#64](https://github.com/cranklabs/obscuro/issues/64)) ([2d72990](https://github.com/cranklabs/obscuro/commit/2d7299082f5e0829070f26e6d2997a01afc35c73))
+* **deps:** bump github.com/mattn/go-isatty from 0.0.22 to 0.0.24 ([#69](https://github.com/cranklabs/obscuro/issues/69)) ([59b84bd](https://github.com/cranklabs/obscuro/commit/59b84bd0c152ae76a1121187b320c3b8a0fe4fbe))
+* **deps:** bump github.com/zalando/go-keyring from 0.2.8 to 0.2.9 ([#67](https://github.com/cranklabs/obscuro/issues/67)) ([7ed9173](https://github.com/cranklabs/obscuro/commit/7ed91732f3a95ae1bbdd86b4f246e569b3608190))
+
 ## [1.16.0](https://github.com/cranklabs/obscuro/compare/v1.15.0...v1.16.0) (2026-12-15)
 
 
