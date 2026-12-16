@@ -26,10 +26,10 @@ Without this flag, commands use `default`. Existing secrets are already in the
 default namespace; no migration or re-initialization is required. Selection is
 per invocation, not a saved active namespace.
 
-Named namespaces are created automatically on the first successful `set` or
-`import`. Reading a namespace that does not exist treats it as empty and creates
-no files. Removing its last secret leaves an empty namespace. `init` and `auth`
-continue to operate on the entire vault.
+Named namespaces are created automatically on the first successful `set`,
+`import`, or `mv --to-namespace`. Reading a namespace that does not exist
+treats it as empty and creates no files. Removing its last secret leaves an
+empty namespace. `init`, `auth`, and `rekey` operate on the entire vault.
 
 ## List Namespaces
 
@@ -38,10 +38,44 @@ obscuro namespace list
 # default
 # production
 # staging
+
+obscuro namespace list --json
+# ["default","production","staging"]
 ```
 
 This lists persisted namespaces plus `default`, in sorted order. No password is
 required. `obscuro namespaces list` is an alias.
+
+## Move Secrets Across Namespaces
+
+Because `"v2:"` ciphertexts bind their `(namespace, key)` pair via GCM
+Additional Authenticated Data (AAD), never move or rename keys by editing JSON
+files directly. Use [`obscuro mv`](/docs/commands/mv) with `--to-namespace`,
+which decrypts and re-encrypts in memory without printing plaintext:
+
+```sh
+obscuro mv API_KEY API_KEY -n staging --to-namespace production
+obscuro mv OLD_KEY NEW_KEY -n staging --to-namespace production --force
+```
+
+## Delete a Namespace
+
+Remove a persisted named namespace file (`.obscuro/namespaces/<name>.json`)
+with [`obscuro namespace delete`](/docs/commands/namespace):
+
+```sh
+obscuro namespace delete old-staging          # empty namespace
+obscuro namespace delete old-staging --force  # non-empty namespace
+```
+
+`default` cannot be deleted, and non-empty namespaces require `--force` (`-f`).
+
+## Rotate the Vault Password Across All Namespaces
+
+All namespaces share one master password and Argon2id salt. Running
+[`obscuro rekey`](/docs/commands/rekey) rotates the master password and salt
+vault-wide, re-encrypting `default` and every named namespace into `"v2:"` AAD
+format in a single all-or-nothing pass (and rejects `-n` / `--namespace`).
 
 ## Inject from One Namespace
 

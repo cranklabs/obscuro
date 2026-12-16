@@ -1,17 +1,121 @@
 ---
 title: Installation
-description: Install Obscuro via script or build from source
+description: Install Obscuro via script, verified release binaries, Windows PowerShell, or build from source
 ---
 
-## Install Script
+## Install Script (macOS & Linux)
 
-The fastest way — just run:
+The fastest way — run:
 
 ```sh
-curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
 ```
 
-This grabs the latest release binary for your platform from GitHub.
+This detects your OS and architecture, downloads the matching static binary from
+[GitHub Releases](https://github.com/cranklabs/obscuro/releases), verifies its
+SHA-256 checksum against `checksums.txt`, and installs it to `~/.local/bin/obscuro`.
+When `cosign` is available on your `PATH`, `install.sh` automatically verifies
+the release's keyless Cosign signature as well.
+
+### Installer Environment Variables
+
+Customize `install.sh` by passing environment variables before `sh`:
+
+| Variable                         | Default        | What it does                                                                                                                   |
+| -------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `OBSCURO_VERSION`                | `latest`       | Pin a specific release tag (for example `v1.16.0`)                                                                             |
+| `OBSCURO_INSTALL_DIR`            | `~/.local/bin` | Target directory where `obscuro` is installed                                                                                  |
+| `OBSCURO_REQUIRE_COSIGN`         | `0`            | Set to `1` to require keyless Cosign signature verification (fails if `cosign` is missing or verification fails)               |
+| `OBSCURO_INSECURE_SKIP_CHECKSUM` | `0`            | Set to `1` to bypass SHA-256 checksum verification if `checksums.txt` cannot be verified (unsafe — avoid in production and CI) |
+
+Example pinning a version with mandatory Cosign verification:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
+  OBSCURO_VERSION=v1.16.0 OBSCURO_INSTALL_DIR=/usr/local/bin OBSCURO_REQUIRE_COSIGN=1 sh
+```
+
+## Supported Platforms
+
+Every GitHub Release publishes static (`CGO_ENABLED=0`) binaries for all six
+OS/architecture targets, along with `checksums.txt` and keyless Cosign `.sig`
+and `.pem` artifacts:
+
+| OS      | Architectures    | Release Asset Pattern                      |
+| ------- | ---------------- | ------------------------------------------ |
+| Linux   | `amd64`, `arm64` | `obscuro-vX.Y.Z-linux-{amd64,arm64}`       |
+| macOS   | `amd64`, `arm64` | `obscuro-vX.Y.Z-darwin-{amd64,arm64}`      |
+| Windows | `amd64`, `arm64` | `obscuro-vX.Y.Z-windows-{amd64,arm64}.exe` |
+
+## Manual Download & Verification
+
+If you prefer not to pipe a script to `sh`, download the binary,
+`checksums.txt`, and Cosign signature artifacts directly from
+[GitHub Releases](https://github.com/cranklabs/obscuro/releases):
+
+```sh
+VERSION=v1.16.0
+ASSET="obscuro-${VERSION}-linux-amd64"   # adjust OS/arch for your platform
+BASE_URL="https://github.com/cranklabs/obscuro/releases/download/${VERSION}"
+
+curl -fsSLO "${BASE_URL}/${ASSET}"
+curl -fsSLO "${BASE_URL}/checksums.txt"
+curl -fsSLO "${BASE_URL}/${ASSET}.sig"
+curl -fsSLO "${BASE_URL}/${ASSET}.pem"
+```
+
+Verify the SHA-256 checksum (use `shasum -a 256 -c -` on macOS):
+
+```sh
+grep " ${ASSET}\$" checksums.txt | sha256sum -c -
+```
+
+Verify the keyless Cosign signature issued by GitHub Actions OIDC:
+
+```sh
+cosign verify-blob \
+  --certificate-identity-regexp '^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --signature "${ASSET}.sig" \
+  --certificate "${ASSET}.pem" \
+  "${ASSET}"
+```
+
+Then install the verified binary onto your `PATH`:
+
+```sh
+chmod +x "${ASSET}"
+mkdir -p ~/.local/bin
+mv "${ASSET}" ~/.local/bin/obscuro
+```
+
+## Windows
+
+Download `obscuro-vX.Y.Z-windows-amd64.exe` (or `windows-arm64.exe`) and
+`checksums.txt` from
+[GitHub Releases](https://github.com/cranklabs/obscuro/releases), then verify
+the SHA-256 hash in PowerShell before installing:
+
+```powershell
+$Version = "v1.16.0"
+$Asset = "obscuro-$Version-windows-amd64.exe"
+$BaseUrl = "https://github.com/cranklabs/obscuro/releases/download/$Version"
+
+Invoke-WebRequest "$BaseUrl/$Asset" -OutFile $Asset
+Invoke-WebRequest "$BaseUrl/checksums.txt" -OutFile checksums.txt
+
+$Expected = (Select-String -Path checksums.txt -Pattern " $Asset$").Line.Split()[0]
+$Actual = (Get-FileHash $Asset -Algorithm SHA256).Hash.ToLower()
+if ($Actual -ne $Expected) { throw "Checksum mismatch: expected $Expected, got $Actual" }
+
+$InstallDir = "$env:LOCALAPPDATA\Programs\obscuro"
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+Move-Item -Force $Asset "$InstallDir\obscuro.exe"
+```
+
+Add `$env:LOCALAPPDATA\Programs\obscuro` to your user `PATH` if it is not
+already present, then open a new terminal. (If you use Git Bash or MSYS2,
+`install.sh` also works directly.)
 
 ## Build from Source
 
@@ -29,7 +133,8 @@ Then move it somewhere on your PATH:
 sudo mv obscuro /usr/local/bin/
 ```
 
-The `-ldflags` part is important — without it, `obscuro version` won't know what version it is.
+The `-ldflags` part is important — without it, `obscuro version` reports `dev`
+and background update checks are skipped.
 
 ## Verify
 

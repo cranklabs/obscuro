@@ -1,4 +1,4 @@
-import { absoluteUrl } from "@/lib/site"
+import { absolutePageUrl, absoluteUrl } from "@/lib/site"
 import { source } from "@/lib/source"
 
 export const dynamic = "force-static"
@@ -8,7 +8,7 @@ export function GET() {
     .getPages()
     .map(
       (page) =>
-        `- [${page.data.title}](${absoluteUrl(page.url)}): ${page.data.description}`,
+        `- [${page.data.title}](${absolutePageUrl(page.url)}): ${page.data.description}`,
     )
     .join("\n")
 

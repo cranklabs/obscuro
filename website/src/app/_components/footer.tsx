@@ -4,7 +4,7 @@ export function Footer() {
   return (
     <footer className="border-t border-border">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 p-6 text-sm text-muted-foreground">
-        <span>&copy; {new Date().getFullYear()} Jank Labs</span>
+        <span>&copy; {new Date().getFullYear()} Crank Labs</span>
         <nav aria-label="Footer" className="flex gap-5">
           <Link
             href="/docs/security"

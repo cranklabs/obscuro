@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import localFont from "next/font/local"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { absolutePageUrl, absoluteUrl, SITE_URL } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
 import "./globals.css"
@@ -48,13 +49,41 @@ const iosevka = localFont({
   display: "swap",
 })
 
+const DEFAULT_TITLE = "Obscuro — Encrypted secrets for AI agents and Git repos"
+const DEFAULT_DESCRIPTION =
+  "Encrypted secrets in git that AI coding agents can list, reference, run, and deploy with, without the values entering their context."
+
 export const metadata: Metadata = {
-  title: "Obscuro — Encrypted secrets your agents can use without reading",
-  description:
-    "Encrypted secrets in git that AI coding agents can list, reference, run, and deploy with, without the values entering their context.",
-  metadataBase: new URL(
-    process.env.SITE_URL || "https://cranklabs.github.io/obscuro/",
-  ),
+  metadataBase: new URL(`${SITE_URL}/`),
+  title: {
+    default: DEFAULT_TITLE,
+    template: "%s — Obscuro",
+  },
+  description: DEFAULT_DESCRIPTION,
+  alternates: {
+    canonical: "./",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "Obscuro",
+    url: absolutePageUrl("/"),
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [
+      {
+        url: absoluteUrl("/og-image.png"),
+        width: 1200,
+        height: 630,
+        alt: "Obscuro — Secrets your agents can use, without reading them.",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [absoluteUrl("/og-image.png")],
+  },
 }
 
 export default function RootLayout({

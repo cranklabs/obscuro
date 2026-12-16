@@ -23,16 +23,7 @@ const eslintConfig = defineConfig([
       "better-tailwindcss/no-unknown-classes": [
         "error",
         {
-          ignore: [
-            "dark",
-            "animate-fade-up",
-            "cursor-blink",
-            "text-glow",
-            "noise-bg",
-            "scanlines",
-            "waves",
-            "waves-canvas",
-          ],
+          ignore: ["dark"],
         },
       ],
       // Disable line-wrapping — its auto-fix creates template literals which

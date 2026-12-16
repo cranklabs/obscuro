@@ -27,11 +27,11 @@ Next.js 16.5.1 + React 19.2.4 + fumadocs 16.8.5 docs site. Statically exported t
 ```
 website/
 ├── content/docs/             # MDX content + meta.json (sidebar order)  → content/docs/AGENTS.md
+├── public/                   # Static assets (og-image.png) copied verbatim to out/
 ├── src/
 │   ├── app/                  # Next.js App Router  → src/app/AGENTS.md
 │   ├── components/ui/        # shadcn primitives (auto-generated; do not hand-edit)
-│   ├── hooks/                # React hooks
-│   └── lib/{source,utils}.ts # fumadocs source loader; `cn()` helper
+│   └── lib/{site,source,utils}.ts # URL/markdown helpers; fumadocs source loader; `cn()` helper
 ├── source.config.ts          # fumadocs MDX config — rehype-code with vitesse-dark theme (light+dark)
 ├── next.config.ts            # withMDX wrapper + static export + GitHub Pages base path
 ├── out/                      # GENERATED static export — do not edit, do not commit

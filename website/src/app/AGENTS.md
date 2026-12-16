@@ -1,26 +1,28 @@
 # website/src/app/
 
-Next.js 16 App Router. One marketing landing page (`page.tsx`) + one docs catch-all (`docs/[[...slug]]/page.tsx`) + static text routes: search index (`api/search.json/route.ts`), agent guide Markdown (`agents.md/route.ts`), and `llms.txt/route.ts`.
+Next.js 16 App Router. One landing page (`page.tsx`) + one docs catch-all (`docs/[[...slug]]/page.tsx`) + static metadata/text routes: search index (`api/search.json/route.ts`), agent guide Markdown (`agents.md/route.ts`), `llms.txt/route.ts`, `robots.ts`, and `sitemap.ts`.
 
 ## Layout
 
 ```
 app/
-├── layout.tsx                 # Root: loads 4 local font families, sets <html>, wraps fumadocs RootProvider
-├── page.tsx                   # Static homepage: agent-focused intro, install + agent prompt, three-step example, agent reasons, guide links
+├── layout.tsx                 # Root: loads 4 local font families, sets <html> + SEO/OpenGraph metadata, wraps fumadocs RootProvider
+├── page.tsx                   # Static homepage: agent-focused intro, trust bar, install + agent prompt, three-step example, agent workflows, guide links
 ├── globals.css                # @import "tailwindcss" — sole stylesheet
 ├── favicon.ico
+├── robots.ts                  # Static robots.txt (force-static) pointing at sitemap.xml
+├── sitemap.ts                 # Static sitemap.xml (force-static) listing homepage, /agents.md, /llms.txt, and all docs pages with trailing slashes
 ├── fonts/                     # 7 .woff2 files (Satoshi, ClashDisplay, ClashGrotesk, IosevkaSS02 ×4 weights)
 ├── _components/               # PAGE-LOCAL components (underscore = excluded from routing)
-│   ├── nav.tsx, footer.tsx, code-block.tsx, copy-button.tsx, feature-grid.tsx,
-│   ├── glow-card.tsx, icons.tsx, section-heading.tsx, terminal-animation.tsx
-│   ├── how-it-works/           # multi-file feature; index + sub-parts
-│   └── waves/                  # canvas wave background animation
+│   ├── nav.tsx                # Top navigation bar
+│   ├── footer.tsx             # Site footer
+│   ├── code-block.tsx         # Static terminal/code snippet wrapper
+│   └── copy-button.tsx        # Client component clipboard copy button
 ├── docs/
 │   ├── layout.tsx             # fumadocs <DocsLayout> with sidebar from src/lib/source.ts
 │   └── [[...slug]]/page.tsx   # Optional-catch-all → resolves MDX via fumadocs `source.getPage(slug)`
-├── agents.md/route.ts         # Raw Markdown of content/docs/agents.mdx (frontmatter stripped, /docs links absolutized)
-├── llms.txt/route.ts          # llms.txt index pointing at /agents.md and every docs page
+├── agents.md/route.ts         # Raw Markdown of content/docs/agents.mdx (frontmatter stripped, /docs links absolutized with trailing slashes)
+├── llms.txt/route.ts          # llms.txt index pointing at /agents.md and every docs page with trailing slashes
 └── api/search.json/route.ts   # fumadocs static Orama index — exports staticGET as GET
 ```
 
