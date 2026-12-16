@@ -22,23 +22,42 @@ Never run `obscuro get`/`edit`, print secret values, or commit rendered output.
 
 Agent rules are a convention, not a sandbox: an agent that can run `obscuro run` could also run `obscuro get`.
 
+### Install the Agent Skill
+
+Obscuro publishes an official [Agent Skill](skills/obscuro/SKILL.md) (`skills/obscuro/SKILL.md`) for OpenCode, Claude Code, Codex, and other Agent Skills-compatible clients:
+
+```bash
+mkdir -p ~/.config/opencode/skills/obscuro
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/skills/obscuro/SKILL.md \
+  -o ~/.config/opencode/skills/obscuro/SKILL.md
+```
+
+You can also place `skills/obscuro/SKILL.md` in a project-local skills directory (such as `.opencode/skills/obscuro/SKILL.md` or `.claude/skills/obscuro/SKILL.md`), or point agents directly at the full plain-Markdown guide at <https://cranklabs.github.io/obscuro/agents.md>.
+
 ## Installation
 
 ### One-liner
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
 ```
 
-This downloads the latest prebuilt binary for your OS/architecture from [GitHub Releases](https://github.com/cranklabs/obscuro/releases), verifies its SHA-256 checksum, installs it to `~/.local/bin`, and optionally adds it to your `PATH`. No Go toolchain required.
+This downloads the latest prebuilt binary for your OS/architecture from [GitHub Releases](https://github.com/cranklabs/obscuro/releases), verifies its SHA-256 checksum, verifies its keyless [cosign](https://github.com/sigstore/cosign) signature when `cosign` is on `PATH` (failing closed on signature errors, incomplete artifacts, or download failures), installs it to `~/.local/bin`, and optionally adds it to your `PATH`. No Go toolchain required.
 
 Supported platforms: Linux (amd64, arm64), macOS (amd64, arm64), Windows (amd64, arm64).
+
+To require keyless Cosign verification (failing closed if `cosign` or release signature artifacts are unavailable):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
+  OBSCURO_REQUIRE_COSIGN=1 sh
+```
 
 To install a specific version or to a custom directory:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
-  OBSCURO_VERSION=v1.16.0 OBSCURO_INSTALL_DIR=/usr/local/bin bash
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
+  OBSCURO_VERSION=v1.16.0 OBSCURO_INSTALL_DIR=/usr/local/bin sh
 ```
 
 > **UNSAFE opt-out:** Setting `OBSCURO_INSECURE_SKIP_CHECKSUM=1` causes the installer to skip SHA-256 verification of the downloaded binary. This defeats the integrity check that protects you from tampered downloads or a compromised mirror. Don't use it unless you have a specific reason (for example, debugging the installer itself), and never use it in CI or production setups.
@@ -407,6 +426,7 @@ Dynamic completions are completely passwordless (never prompt or decrypt) and co
 | `--check` | | `inject` | Passwordless placeholder validation without decryption or stdout output |
 | `--strict` | | `inject` | Fail on unresolved `__KEY__` placeholders (`OBSCURO_INJECT_STRICT=1`) |
 | `--no-override` | | `run` | Keep existing inherited environment variables over matching vault secrets |
+| `--on-conflict` | | `import` | Non-interactive conflict strategy: `fail` (default), `skip`, or `overwrite` |
 | `--json` | | `list`, `namespace list`, `auth status`, `migrate` | Emit machine-readable JSON output to stdout |
 | `--dry-run` | | `migrate` | Inspect vault format without decrypting, prompting, or writing files |
 | `--exit-code` | | `migrate` | Exit with status `2` when legacy `v1` entries remain |
@@ -414,6 +434,7 @@ Dynamic completions are completely passwordless (never prompt or decrypt) and co
 | `--new-password` | | `rekey` | New master password inline (visible in process list) |
 | `--new-password-file` | | `rekey` | Read new master password from file (or `-` for stdin) |
 | `--backend` | | `auth store` | Select backend non-interactively (`keychain` or `file`) |
+| `--verbose` | | `auth` | Show verbose backend probe diagnostics |
 | `--require-signature` | | `upgrade` | Require keyless cosign signature verification (`OBSCURO_REQUIRE_COSIGN=1`) |
 
 > **Security note:** `--password`, `--new-password`, and `--value` pass secrets as command-line arguments, which are visible to other users on the system via `ps` or `/proc`. Prefer `--password-file`, `--new-password-file`, `--value-file`, `--generate`, a stored backend (`keychain`/`file`), or environment variables on shared systems.

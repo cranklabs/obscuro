@@ -5,10 +5,20 @@ REPO="cranklabs/obscuro"
 INSTALL_DIR="${OBSCURO_INSTALL_DIR:-$HOME/.local/bin}"
 BINARY="obscuro"
 VERSION="${OBSCURO_VERSION:-latest}"
+REQUIRE_COSIGN="${OBSCURO_REQUIRE_COSIGN:-0}"
+COSIGN_IDENTITY_REGEXP='^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$'
+COSIGN_OIDC_ISSUER='https://token.actions.githubusercontent.com'
 
 info() { printf "\033[1;34m==>\033[0m %s\n" "$1"; }
 warn() { printf "\033[1;33mwarn:\033[0m %s\n" "$1" >&2; }
 err()  { printf "\033[1;31merror:\033[0m %s\n" "$1" >&2; exit 1; }
+
+# Download URL to DEST while capturing both curl's exit code and HTTP status.
+# Sets global FETCH_RC and FETCH_STATUS (POSIX sh has no `local`).
+fetch_with_status() {
+  FETCH_RC=0
+  FETCH_STATUS=$(curl -sSL -w '%{http_code}' -o "$2" "$1") || FETCH_RC=$?
+}
 
 prompt_yes() {
   printf "%s" "$1"
@@ -60,21 +70,31 @@ if [ -x "$INSTALL_DIR/$BINARY" ]; then
   fi
 fi
 
-ASSET="obscuro-${VERSION}-${OS}-${ARCH}${EXT}"
-URL="https://github.com/$REPO/releases/download/${VERSION}/${ASSET}"
-SUMS_URL="https://github.com/$REPO/releases/download/${VERSION}/checksums.txt"
+DOWNLOAD_BASE="${OBSCURO_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/$VERSION}"
+DOWNLOAD_BASE="${DOWNLOAD_BASE%/}"
 
-TMPDIR=$(mktemp -d)
-trap 'rm -rf "$TMPDIR"' EXIT
+ASSET="obscuro-${VERSION}-${OS}-${ARCH}${EXT}"
+URL="${DOWNLOAD_BASE}/${ASSET}"
+SUMS_URL="${DOWNLOAD_BASE}/checksums.txt"
+SIG_URL="${DOWNLOAD_BASE}/${ASSET}.sig"
+CERT_URL="${DOWNLOAD_BASE}/${ASSET}.pem"
+
+WORK_DIR=$(mktemp -d)
+cleanup() {
+  rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 info "Downloading $ASSET..."
-if ! curl -fsSL -o "$TMPDIR/$ASSET" "$URL"; then
+if ! curl -fsSL -o "$WORK_DIR/$ASSET" "$URL"; then
   err "Failed to download $URL (no prebuilt binary for ${OS}/${ARCH} in ${VERSION}?)"
 fi
 
 # OBSCURO_INSECURE_SKIP_CHECKSUM=1 bypasses SHA-256 verification (UNSAFE)
 info "Downloading checksums..."
-if curl -fsSL -o "$TMPDIR/checksums.txt" "$SUMS_URL"; then
+if curl -fsSL -o "$WORK_DIR/checksums.txt" "$SUMS_URL"; then
   info "Verifying checksum..."
   if command -v sha256sum >/dev/null 2>&1; then
     SHASUM="sha256sum"
@@ -90,9 +110,9 @@ if curl -fsSL -o "$TMPDIR/checksums.txt" "$SUMS_URL"; then
   fi
 
   if [ -n "$SHASUM" ]; then
-    EXPECTED=$(grep " ${ASSET}\$" "$TMPDIR/checksums.txt" | awk '{print $1}')
+    EXPECTED=$(grep " ${ASSET}\$" "$WORK_DIR/checksums.txt" | awk '{print $1}')
     [ -n "$EXPECTED" ] || err "Checksum for $ASSET not found in checksums.txt"
-    ACTUAL=$($SHASUM "$TMPDIR/$ASSET" | awk '{print $1}')
+    ACTUAL=$($SHASUM "$WORK_DIR/$ASSET" | awk '{print $1}')
     if [ "$EXPECTED" != "$ACTUAL" ]; then
       err "Checksum mismatch! expected=$EXPECTED actual=$ACTUAL"
     fi
@@ -106,8 +126,57 @@ else
   fi
 fi
 
+# Keyless Cosign verification (fail-closed on signature errors, partial artifacts,
+# or download failures; set OBSCURO_REQUIRE_COSIGN=1 to require cosign & signatures).
+SIG_FILE="$WORK_DIR/${ASSET}.sig"
+CERT_FILE="$WORK_DIR/${ASSET}.pem"
+
+if command -v cosign >/dev/null 2>&1; then
+  info "Downloading cosign signature artifacts..."
+  fetch_with_status "$SIG_URL" "$SIG_FILE"
+  SIG_RC=$FETCH_RC
+  SIG_STATUS=$FETCH_STATUS
+
+  fetch_with_status "$CERT_URL" "$CERT_FILE"
+  CERT_RC=$FETCH_RC
+  CERT_STATUS=$FETCH_STATUS
+
+  if [ "$SIG_RC" -eq 0 ] && [ "$SIG_STATUS" = "200" ] && \
+     [ "$CERT_RC" -eq 0 ] && [ "$CERT_STATUS" = "200" ]; then
+    info "Verifying cosign signature..."
+    if ! cosign verify-blob \
+      --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" \
+      --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+      --signature "$SIG_FILE" \
+      --certificate "$CERT_FILE" \
+      "$WORK_DIR/$ASSET"; then
+      err "cosign signature verification failed for $ASSET"
+    fi
+    info "Cosign signature OK"
+  elif [ "$SIG_RC" -eq 0 ] && [ "$SIG_STATUS" = "404" ] && \
+       [ "$CERT_RC" -eq 0 ] && [ "$CERT_STATUS" = "404" ]; then
+    if [ "$REQUIRE_COSIGN" = "1" ]; then
+      err "cosign signature artifacts unavailable for $ASSET (HTTP 404 for .sig and .pem; unset OBSCURO_REQUIRE_COSIGN to bypass)"
+    fi
+    warn "no cosign signature available for this release; falling back to SHA-256 checksum only"
+  elif [ "$SIG_RC" -eq 0 ] && [ "$SIG_STATUS" = "200" ] && \
+       [ "$CERT_RC" -eq 0 ] && [ "$CERT_STATUS" = "404" ]; then
+    err "incomplete cosign signature artifacts for $ASSET (.sig HTTP 200, .pem HTTP 404)"
+  elif [ "$SIG_RC" -eq 0 ] && [ "$SIG_STATUS" = "404" ] && \
+       [ "$CERT_RC" -eq 0 ] && [ "$CERT_STATUS" = "200" ]; then
+    err "incomplete cosign signature artifacts for $ASSET (.sig HTTP 404, .pem HTTP 200)"
+  else
+    err "failed to download cosign signature artifacts for $ASSET (.sig curl=$SIG_RC http=${SIG_STATUS:-none}; .pem curl=$CERT_RC http=${CERT_STATUS:-none})"
+  fi
+else
+  if [ "$REQUIRE_COSIGN" = "1" ]; then
+    err "cosign not found in PATH but OBSCURO_REQUIRE_COSIGN=1 is set (install cosign from https://github.com/sigstore/cosign/releases or unset OBSCURO_REQUIRE_COSIGN)"
+  fi
+  warn "cosign not in PATH; verified via SHA-256 checksum only"
+fi
+
 mkdir -p "$INSTALL_DIR"
-mv "$TMPDIR/$ASSET" "$INSTALL_DIR/${BINARY}${EXT}"
+mv "$WORK_DIR/$ASSET" "$INSTALL_DIR/${BINARY}${EXT}"
 chmod +x "$INSTALL_DIR/${BINARY}${EXT}"
 info "Installed $BINARY $VERSION to $INSTALL_DIR/${BINARY}${EXT}"
 
