@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Obscuro
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Security reminder:** **NEVER** paste plaintext secrets, vault master passwords, or unredacted sensitive data into a public issue.
+        > If you are reporting a security vulnerability, please use [Private Vulnerability Reporting](https://github.com/cranklabs/obscuro/security/advisories/new) instead (see [`SECURITY.md`](https://github.com/cranklabs/obscuro/blob/main/SECURITY.md)).
+
+  - type: input
+    id: version
+    attributes:
+      label: Obscuro version
+      description: Output of `obscuro version`
+      placeholder: "e.g. obscuro v1.16.0"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      description: Operating system, version, and CPU architecture
+      placeholder: "e.g. macOS 15 arm64, Ubuntu 24.04 amd64, Windows 11 amd64"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, flags, and environment needed to reproduce the issue (use dummy placeholder values only).
+      placeholder: |
+        1. obscuro init ...
+        2. obscuro set DUMMY_KEY --value example
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output or logs
+      description: Paste any relevant command output or error messages (redact all secrets and passwords).
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I confirm this report contains no plaintext secrets, master passwords, or sensitive credentials.
+          required: true
