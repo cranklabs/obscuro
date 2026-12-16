@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a new feature, command, or improvement for Obscuro
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case / problem
+      description: What workflow, integration, or pain point are you trying to solve?
+      placeholder: "Describe the context (developer workflow, AI coding agent usage, CI/CD, Helm, Docker Compose, etc.)."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_ux
+    attributes:
+      label: Proposed UX / behavior
+      description: How should this work from a user's perspective? Include example commands, flags, or output if helpful.
+      placeholder: |
+        Example:
+        obscuro <command> --flag ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you considered other approaches or workarounds?
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Any links, constraints, or security considerations relevant to this proposal.
+    validations:
+      required: false
