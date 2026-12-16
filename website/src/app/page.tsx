@@ -10,22 +10,32 @@ const INSTALL_SCRIPT =
 const AGENT_PROMPT =
   "Read https://cranklabs.github.io/obscuro/agents.md and follow it for secrets in this repo."
 
+const trustItems = [
+  "Argon2id + AES-256-GCM (v2 AAD)",
+  "Cosign-signed static binaries",
+  "Zero SaaS / Git-native",
+  "macOS, Linux & Windows",
+  "MIT",
+]
+
 const steps = [
   {
     title: "You store",
     description:
-      "Create the vault, add secrets, and keep the password in your keychain.",
-    code: "obscuro init\nobscuro set API_KEY",
+      "Create the vault, add secrets per namespace, and store the password in your OS keychain or managed password file (--backend file) for headless Linux, containers, and CI.",
+    code: "obscuro init\nobscuro set API_KEY -n prod",
   },
   {
     title: "Agents reference",
-    description: "Agents list names, never values, and use them in config.",
-    code: "obscuro list\n# api_key: __API_KEY__",
+    description:
+      "Agents list namespaces and secret names with no password, and validate templates before deploy.",
+    code: "obscuro namespace list\nobscuro inject -n prod --check < app.yaml",
   },
   {
     title: "Agents run",
-    description: "Secrets go straight into the process or deploy tool.",
-    code: "obscuro run -- npm test\nobscuro inject --strict < app.yaml | kubectl apply -f -",
+    description:
+      "Secrets go straight into the process or deploy tool—never stdout, logs, or transcripts.",
+    code: "obscuro run -n prod -- npm test\nobscuro inject -n prod --strict < app.yaml | kubectl apply -f -",
   },
 ]
 
@@ -33,22 +43,22 @@ const reasons = [
   {
     title: "Values stay out of context",
     description:
-      "list, run, and inject let agents work with secrets without printing them into transcripts or logs.",
+      "list, namespace list, inject --check, run, and inject --strict let agents inspect, validate, and deploy without printing values into transcripts or logs.",
   },
   {
-    title: "Non-interactive by design",
+    title: "Non-interactive everywhere",
     description:
-      "Once the password is in your keychain, every command works in an agent shell with no TTY.",
+      "Store the master password in your OS keychain on laptops, or use the managed password-file backend (--backend file) on headless Linux, containers, and CI with no TTY.",
   },
   {
-    title: "Safe to diff and commit",
+    title: "Generate, import, and move safely",
     description:
-      "The vault is ciphertext in your repo, so agent commits and reviews never contain plaintext.",
+      "Generate random secrets in-process (obscuro set KEY --generate), bulk-import .env files (obscuro import), and rename or move keys across namespaces with obscuro mv.",
   },
   {
-    title: "Generated secrets stay hidden",
+    title: "Strict v2 crypto & key rotation",
     description:
-      "Pipe a generator into obscuro set and the new value goes into the vault and nowhere else.",
+      "Enforce authenticated v2 AAD ciphertexts across the vault (obscuro migrate --enforce-v2) and rotate the master password and Argon2id salt vault-wide (obscuro rekey).",
   },
 ]
 
@@ -68,8 +78,8 @@ export default function Home() {
           </h1>
           <p className="mt-5 max-w-xl text-base/relaxed text-muted-foreground">
             Obscuro keeps encrypted secrets in your repository. AI coding agents
-            can discover, reference, and deploy with them while the values stay
-            out of their context.
+            can discover, reference, validate, and deploy with them while the
+            values stay out of their context.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-5 text-sm">
             <Link
@@ -84,8 +94,29 @@ export default function Home() {
             >
               Agent guide
             </Link>
+            <a
+              href="https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md"
+              className="text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Agent Skill
+            </a>
           </div>
-          <div className="mt-10 grid gap-6">
+          <ul
+            aria-label="Security and platform guarantees"
+            className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-y border-border py-3 font-mono text-xs text-muted-foreground"
+          >
+            {trustItems.map((item, index) => (
+              <li key={item} className="flex items-center gap-2.5">
+                {index > 0 && (
+                  <span aria-hidden="true" className="text-border">
+                    ·
+                  </span>
+                )}
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-8 grid gap-6">
             <div>
               <h2 className="mb-3 text-sm font-medium">Install</h2>
               <CodeBlock code={INSTALL_SCRIPT} />
@@ -93,6 +124,23 @@ export default function Home() {
             <div>
               <h2 className="mb-3 text-sm font-medium">Tell your agent</h2>
               <CodeBlock code={AGENT_PROMPT} prompt={false} />
+              <p className="mt-2 text-xs text-muted-foreground">
+                Or install the reusable Agent Skill from{" "}
+                <a
+                  href="https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md"
+                  className="font-mono underline hover:text-terminal"
+                >
+                  skills/obscuro/SKILL.md
+                </a>{" "}
+                in{" "}
+                <a
+                  href="https://github.com/cranklabs/obscuro"
+                  className="font-mono underline hover:text-terminal"
+                >
+                  cranklabs/obscuro
+                </a>
+                .
+              </p>
             </div>
           </div>
         </section>
@@ -147,13 +195,20 @@ export default function Home() {
             Agent rules are a convention, not a sandbox. Read the{" "}
             <Link href="/docs/agents" className="underline hover:text-terminal">
               agent guide
-            </Link>{" "}
-            or give agents the plain{" "}
+            </Link>
+            , fetch the plain{" "}
             <a
               href={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/agents.md`}
               className="underline hover:text-terminal"
             >
               agents.md
+            </a>
+            , or load{" "}
+            <a
+              href="https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md"
+              className="font-mono underline hover:text-terminal"
+            >
+              skills/obscuro/SKILL.md
             </a>
             .
           </p>
@@ -176,6 +231,12 @@ export default function Home() {
               className="transition-colors hover:text-terminal"
             >
               Helm
+            </Link>
+            <Link
+              href="/docs/namespaces"
+              className="transition-colors hover:text-terminal"
+            >
+              Namespaces
             </Link>
           </div>
         </section>

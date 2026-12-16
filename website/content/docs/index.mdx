@@ -8,22 +8,24 @@ root, so they live and travel with your code. It is built so that AI coding
 agents can work with those secrets without the values ever showing up in their
 context, logs, or commits.
 
-An agent can list secret names without a password, reference secrets by name in
-config, run commands with secrets in their environment (`obscuro run`), render
-`__KEY__` placeholders straight into a deploy tool (`obscuro inject`), and store
-newly generated secrets without displaying them. You keep the master password;
-once it is in your OS keychain, every command runs non-interactively.
+An agent can list secret names without a password, validate templates before
+deploy (`obscuro inject --check`), reference secrets by name in config, run
+commands with secrets in their environment (`obscuro run`), render `__KEY__`
+placeholders straight into a deploy tool (`obscuro inject`), and generate new
+secrets in-process without displaying them. You keep the master password; once
+stored in your OS keychain or a managed password file (`--backend file`), every
+command runs non-interactively.
 
-Values are encrypted with Argon2id + AES-256-GCM. The same commands work for
-people, CI, Helm, Docker Compose, Kubernetes, or anything else that reads
-environment variables or text config.
+Values are encrypted with Argon2id + AES-256-GCM (`v2` AAD). The same commands
+work for people, CI, Helm, Docker Compose, Kubernetes, or anything else that
+reads environment variables or text config.
 
 ## Quick Start
 
 Install it:
 
 ```sh
-curl -sSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
 ```
 
 Set up a vault in your repo:
@@ -32,8 +34,9 @@ Set up a vault in your repo:
 obscuro init
 ```
 
-You'll pick a master password and can save it to your OS keychain, so neither
-you nor your agent has to type it again.
+You'll pick a master password and can save it to your OS keychain (or a mode
+`0600` managed password file via `--backend file` on headless Linux, containers,
+or CI), so neither you nor your agent has to type it again.
 
 Store a secret (you'll be prompted for the value):
 
@@ -56,17 +59,37 @@ helm install myapp ./chart --post-renderer obscuro --post-renderer-args inject
 Obscuro reads the rendered manifests from stdin, replaces `__KEY__` patterns
 with decrypted values, and writes the result to stdout.
 
+## Why Obscuro vs. alternatives
+
+Obscuro is not trying to replace every secret manager. Pick the tool whose
+tradeoffs match your setup:
+
+| Tool                                                                | Where it shines                                                                                                                        | Tradeoffs vs. Obscuro                                                                                                                                                |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Obscuro**                                                         | Zero-SaaS Git-native vaults designed for AI coding agents, solo devs, and small teams; single static binary; passwordless discovery    | Shared vault master password (namespaces organize secrets but are not access-control boundaries); no centralized audit log or per-user revocation                    |
+| **SOPS**                                                            | Multi-recipient encryption backed by cloud KMS, age, or PGP; preserves YAML/JSON structure directly in-place                           | Requires setting up and distributing KMS/age/PGP keys and `.sops.yaml` rules; no built-in passwordless key listing, `--check` template linting, or `run` env runner  |
+| **dotenvx**                                                         | Drop-in encrypted `.env` files for Node/JS apps with per-environment public/private keypairs                                           | Focused on `.env` files rather than arbitrary YAML/Helm/Kustomize stdin/stdout rendering (`obscuro inject`); requires tracking separate private keys per environment |
+| **Cloud secret managers** (1Password CLI, Infisical, Doppler, etc.) | Org-wide RBAC, per-user revocation, centralized audit logs, and dynamic secret rotation across many repositories and production fleets | External service dependency, account/token setup, and network access at runtime; secrets live outside Git history and branches                                       |
+
+In short: choose **cloud secret managers** when you need centralized RBAC and
+audit trails across a large organization, **SOPS** when you already standardize
+on KMS or age key distribution, and **Obscuro** when you want one static binary
+with zero external infrastructure, Git-versioned namespaces, and safe-by-default
+workflows for AI coding agents.
+
 ## Using Obscuro with agents
 
 Point your agent at the [Agent Guide](/docs/agents). It is also published as
 plain Markdown at
-[`/agents.md`](https://cranklabs.github.io/obscuro/agents.md), and the guide
-includes a snippet you can paste into your repository's `AGENTS.md`.
+[`/agents.md`](https://cranklabs.github.io/obscuro/agents.md), ships as a
+reusable Agent Skill at
+[`skills/obscuro/SKILL.md`](https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md),
+and includes a snippet you can paste into your repository's `AGENTS.md`.
 
 ## Next Steps
 
 - [Agent Guide](/docs/agents) — rules and workflows for AI coding agents
-- [Installation](/docs/installation) — all the ways to install
+- [Installation](/docs/installation) — all the ways to install and verify releases
 - [Commands](/docs/commands/init) — full command reference
 - [Docker Compose Guide](/docs/guides/docker-compose) — load secrets into Compose projects
 - [Kubernetes Guide](/docs/guides/kubernetes) — template raw manifests and Kustomize

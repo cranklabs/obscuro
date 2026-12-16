@@ -5,8 +5,10 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/page"
+import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 
+import { absolutePageUrl, absoluteUrl } from "@/lib/site"
 import { source } from "@/lib/source"
 
 export default async function Page(props: {
@@ -35,13 +37,41 @@ export async function generateStaticParams() {
 
 export async function generateMetadata(props: {
   params: Promise<{ slug?: string[] }>
-}) {
+}): Promise<Metadata> {
   const params = await props.params
   const page = source.getPage(params.slug)
   if (!page) notFound()
 
+  const title = page.data.title
+  const description = page.data.description
+  const url = absolutePageUrl(page.url)
+
   return {
-    title: page.data.title,
-    description: page.data.description,
+    title,
+    description,
+    alternates: {
+      canonical: url,
+    },
+    openGraph: {
+      type: "article",
+      siteName: "Obscuro",
+      url,
+      title: `${title} — Obscuro`,
+      description,
+      images: [
+        {
+          url: absoluteUrl("/og-image.png"),
+          width: 1200,
+          height: 630,
+          alt: "Obscuro — Secrets your agents can use, without reading them.",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${title} — Obscuro`,
+      description,
+      images: [absoluteUrl("/og-image.png")],
+    },
   }
 }

@@ -6,7 +6,9 @@ description: How AI coding agents should use Obscuro to work with secrets withou
 This page is written for AI coding agents (and the people who set them up). It
 is also published as plain Markdown at
 [`/agents.md`](https://cranklabs.github.io/obscuro/agents.md) so an agent can
-fetch it directly.
+fetch it directly, and ships as an installable Agent Skill at
+[`skills/obscuro/SKILL.md`](https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md)
+in `cranklabs/obscuro`.
 
 ## Why Obscuro works well with agents
 
@@ -226,7 +228,7 @@ stderr is not a TTY; you can also set `OBSCURO_NO_UPDATE_CHECK=1` explicitly.
 A human needs to do this once per repository and machine, because choosing the
 master password is not a task to hand to an agent.
 
-1. [Install Obscuro](/docs/installation).
+1. [Install Obscuro](/docs/installation/).
 2. Create the vault and add secrets in your own terminal:
 
    ```sh
@@ -245,8 +247,10 @@ master password is not a task to hand to an agent.
    Use `--backend file` on headless machines without an OS keychain. Check the
    result with `obscuro auth status`.
 
-4. Commit `.obscuro/` and tell your agent how to use it, for example by adding
-   this to your repository's `AGENTS.md`:
+4. Commit `.obscuro/` and tell your agent how to use it — either by installing
+   the reusable Agent Skill from
+   [`skills/obscuro/SKILL.md`](https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md)
+   in `cranklabs/obscuro`, or by adding this to your repository's `AGENTS.md`:
 
    ```md
    ## Secrets
@@ -266,4 +270,4 @@ master password is not a task to hand to an agent.
 
 In CI, where there is no keychain, provide the password through
 `OBSCURO_PASSWORD` or `--password-file` from your CI secret store. See
-[Configuration](/docs/configuration).
+[Configuration](/docs/configuration/).
