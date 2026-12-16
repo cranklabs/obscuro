@@ -8,11 +8,11 @@ description: Install Obscuro via script, verified release binaries, Windows Powe
 The fastest way — run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh | sh
 ```
 
 This detects your OS and architecture, downloads the matching static binary from
-[GitHub Releases](https://github.com/cranklabs/obscuro/releases), verifies its
+[GitHub Releases](https://github.com/guneet-xyz/obscuro/releases), verifies its
 SHA-256 checksum against `checksums.txt`, and installs it to `~/.local/bin/obscuro`.
 When `cosign` is available on your `PATH`, `install.sh` automatically verifies
 the release's keyless Cosign signature as well.
@@ -31,7 +31,7 @@ Customize `install.sh` by passing environment variables before `sh`:
 Example pinning a version with mandatory Cosign verification:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
+curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh | \
   OBSCURO_VERSION=v1.16.0 OBSCURO_INSTALL_DIR=/usr/local/bin OBSCURO_REQUIRE_COSIGN=1 sh
 ```
 
@@ -51,12 +51,12 @@ and `.pem` artifacts:
 
 If you prefer not to pipe a script to `sh`, download the binary,
 `checksums.txt`, and Cosign signature artifacts directly from
-[GitHub Releases](https://github.com/cranklabs/obscuro/releases):
+[GitHub Releases](https://github.com/guneet-xyz/obscuro/releases):
 
 ```sh
 VERSION=v1.16.0
 ASSET="obscuro-${VERSION}-linux-amd64"   # adjust OS/arch for your platform
-BASE_URL="https://github.com/cranklabs/obscuro/releases/download/${VERSION}"
+BASE_URL="https://github.com/guneet-xyz/obscuro/releases/download/${VERSION}"
 
 curl -fsSLO "${BASE_URL}/${ASSET}"
 curl -fsSLO "${BASE_URL}/checksums.txt"
@@ -74,7 +74,7 @@ Verify the keyless Cosign signature issued by GitHub Actions OIDC:
 
 ```sh
 cosign verify-blob \
-  --certificate-identity-regexp '^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
+  --certificate-identity-regexp '^https://github\.com/guneet-xyz/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --signature "${ASSET}.sig" \
   --certificate "${ASSET}.pem" \
@@ -93,13 +93,13 @@ mv "${ASSET}" ~/.local/bin/obscuro
 
 Download `obscuro-vX.Y.Z-windows-amd64.exe` (or `windows-arm64.exe`) and
 `checksums.txt` from
-[GitHub Releases](https://github.com/cranklabs/obscuro/releases), then verify
+[GitHub Releases](https://github.com/guneet-xyz/obscuro/releases), then verify
 the SHA-256 hash in PowerShell before installing:
 
 ```powershell
 $Version = "v1.16.0"
 $Asset = "obscuro-$Version-windows-amd64.exe"
-$BaseUrl = "https://github.com/cranklabs/obscuro/releases/download/$Version"
+$BaseUrl = "https://github.com/guneet-xyz/obscuro/releases/download/$Version"
 
 Invoke-WebRequest "$BaseUrl/$Asset" -OutFile $Asset
 Invoke-WebRequest "$BaseUrl/checksums.txt" -OutFile checksums.txt
@@ -121,10 +121,18 @@ already present, then open a new terminal. (If you use Git Bash or MSYS2,
 
 You'll need Go 1.27.5 or later.
 
+Install the latest tagged release directly with `go install`:
+
 ```sh
-git clone https://github.com/cranklabs/obscuro.git
+go install github.com/guneet-xyz/obscuro@latest
+```
+
+Or build from a local checkout:
+
+```sh
+git clone https://github.com/guneet-xyz/obscuro.git
 cd obscuro
-go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
+go build -ldflags "-X github.com/guneet-xyz/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 ```
 
 Then move it somewhere on your PATH:
@@ -133,8 +141,10 @@ Then move it somewhere on your PATH:
 sudo mv obscuro /usr/local/bin/
 ```
 
-The `-ldflags` part is important — without it, `obscuro version` reports `dev`
-and background update checks are skipped.
+When building from a local checkout, the `-ldflags` part is important — without
+it, `obscuro version` reports `dev` and background update checks are skipped.
+(`go install github.com/guneet-xyz/obscuro@latest` embeds the module version
+automatically.)
 
 ## Verify
 

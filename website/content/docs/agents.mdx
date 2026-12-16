@@ -5,10 +5,10 @@ description: How AI coding agents should use Obscuro to work with secrets withou
 
 This page is written for AI coding agents (and the people who set them up). It
 is also published as plain Markdown at
-[`/agents.md`](https://cranklabs.github.io/obscuro/agents.md) so an agent can
+[`/agents.md`](https://guneet-xyz.github.io/obscuro/agents.md) so an agent can
 fetch it directly, and ships as an installable Agent Skill at
-[`skills/obscuro/SKILL.md`](https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md)
-in `cranklabs/obscuro`.
+[`skills/obscuro/SKILL.md`](https://github.com/guneet-xyz/obscuro/blob/main/skills/obscuro/SKILL.md)
+in `guneet-xyz/obscuro`.
 
 ## Why Obscuro works well with agents
 
@@ -249,14 +249,14 @@ master password is not a task to hand to an agent.
 
 4. Commit `.obscuro/` and tell your agent how to use it — either by installing
    the reusable Agent Skill from
-   [`skills/obscuro/SKILL.md`](https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md)
-   in `cranklabs/obscuro`, or by adding this to your repository's `AGENTS.md`:
+   [`skills/obscuro/SKILL.md`](https://github.com/guneet-xyz/obscuro/blob/main/skills/obscuro/SKILL.md)
+   in `guneet-xyz/obscuro`, or by adding this to your repository's `AGENTS.md`:
 
    ```md
    ## Secrets
 
    Secrets are encrypted with Obscuro in `.obscuro/`. Follow
-   https://cranklabs.github.io/obscuro/agents.md. In short:
+   https://guneet-xyz.github.io/obscuro/agents.md. In short:
 
    - Discover names with `obscuro namespace list --json` and `obscuro list -n <ns> --json`.
    - Validate templates before deploy with `obscuro inject -n <ns> --check < template`.

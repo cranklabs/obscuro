@@ -1,7 +1,7 @@
 import { source } from "./source"
 
 export const SITE_URL = (
-  process.env.SITE_URL || "https://cranklabs.github.io/obscuro"
+  process.env.SITE_URL || "https://guneet-xyz.github.io/obscuro"
 ).replace(/\/+$/, "")
 
 export function withTrailingSlash(path: string) {

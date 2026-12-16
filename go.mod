@@ -1,4 +1,4 @@
-module github.com/janklabs/obscuro
+module github.com/guneet-xyz/obscuro
 
 go 1.27.5
 

@@ -113,21 +113,23 @@ func TestCosignCertIdentityRegex(t *testing.T) {
 		t.Fatalf("cosignCertIdentityRegex failed to compile: %v", err)
 	}
 
-	valid := "https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main"
+	valid := "https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/heads/main"
 	if !re.MatchString(valid) {
 		t.Fatalf("expected regex %q to match %q", cosignCertIdentityRegex, valid)
 	}
 
 	rejected := []string{
+		"https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main",
+		"https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/tags/v1.13.0",
 		"https://github.com/janklabs/obscuro/.github/workflows/release.yml@refs/heads/main",
 		"https://github.com/janklabs/obscuro/.github/workflows/release.yml@refs/tags/v1.13.0",
-		"https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/feature",
-		"https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main-evil",
-		"https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/tags/v1.13.0",
-		"https://github.com/cranklabs/obscuro/.github/workflows/ci.yml@refs/heads/main",
+		"https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/heads/feature",
+		"https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/heads/main-evil",
+		"https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/tags/v1.13.0",
+		"https://github.com/guneet-xyz/obscuro/.github/workflows/ci.yml@refs/heads/main",
 		"https://github.com/otherorg/obscuro/.github/workflows/release.yml@refs/heads/main",
-		"https://evil.example/https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main",
-		"https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main/extra",
+		"https://evil.example/https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/heads/main",
+		"https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/heads/main/extra",
 	}
 	for _, candidate := range rejected {
 		if re.MatchString(candidate) {
@@ -136,17 +138,20 @@ func TestCosignCertIdentityRegex(t *testing.T) {
 	}
 }
 
-func TestUpgradeDefaultRepoURLsPointToCranklabs(t *testing.T) {
-	if repoOwner != "cranklabs" {
-		t.Fatalf("expected repoOwner to be %q, got %q", "cranklabs", repoOwner)
+func TestUpgradeDefaultRepoURLsPointToGuneetXYZ(t *testing.T) {
+	if repoOwner != "guneet-xyz" {
+		t.Fatalf("expected repoOwner to be %q, got %q", "guneet-xyz", repoOwner)
 	}
 	for name, val := range map[string]string{
 		"apiReleasesURL": apiReleasesURL,
 		"apiLatestURL":   apiLatestURL,
 		"downloadBase":   downloadBase,
 	} {
-		if !strings.Contains(val, "cranklabs/obscuro") {
-			t.Errorf("%s = %q does not reference cranklabs/obscuro", name, val)
+		if !strings.Contains(val, "guneet-xyz/obscuro") {
+			t.Errorf("%s = %q does not reference guneet-xyz/obscuro", name, val)
+		}
+		if strings.Contains(val, "cranklabs/obscuro") {
+			t.Errorf("%s = %q still references cranklabs/obscuro", name, val)
 		}
 		if strings.Contains(val, "janklabs/obscuro") {
 			t.Errorf("%s = %q still references janklabs/obscuro", name, val)
@@ -154,7 +159,7 @@ func TestUpgradeDefaultRepoURLsPointToCranklabs(t *testing.T) {
 	}
 }
 
-func TestUpgradeFallbackReinstallMessageUsesCranklabs(t *testing.T) {
+func TestUpgradeFallbackReinstallMessageUsesGuneetXYZ(t *testing.T) {
 	setup(t)
 	resetUpgradeTestSeams(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -168,8 +173,11 @@ func TestUpgradeFallbackReinstallMessageUsesCranklabs(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected upgrade error when server returns 500")
 	}
-	if !strings.Contains(stderr, "https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh") {
-		t.Fatalf("expected reinstall URL to reference cranklabs/obscuro, got stderr: %q", stderr)
+	if !strings.Contains(stderr, "https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh") {
+		t.Fatalf("expected reinstall URL to reference guneet-xyz/obscuro, got stderr: %q", stderr)
+	}
+	if strings.Contains(stderr, "cranklabs/obscuro") {
+		t.Fatalf("reinstall message must not reference cranklabs/obscuro, got stderr: %q", stderr)
 	}
 	if strings.Contains(stderr, "janklabs/obscuro") {
 		t.Fatalf("reinstall message must not reference janklabs/obscuro, got stderr: %q", stderr)
@@ -745,11 +753,17 @@ func TestInstallScriptSyntaxAndRepoReference(t *testing.T) {
 	}
 	content := string(data)
 
+	if strings.Contains(content, "cranklabs/obscuro") {
+		t.Fatal("install.sh must not contain cranklabs/obscuro references")
+	}
 	if strings.Contains(content, "janklabs/obscuro") {
 		t.Fatal("install.sh must not contain janklabs/obscuro references")
 	}
-	if !strings.Contains(content, `REPO="cranklabs/obscuro"`) {
-		t.Fatal(`install.sh must set REPO="cranklabs/obscuro"`)
+	if !strings.Contains(content, `REPO="guneet-xyz/obscuro"`) {
+		t.Fatal(`install.sh must set REPO="guneet-xyz/obscuro"`)
+	}
+	if !strings.Contains(content, `COSIGN_IDENTITY_REGEXP='^https://github\.com/guneet-xyz/obscuro/\.github/workflows/release\.yml@refs/heads/main$'`) {
+		t.Fatal("install.sh must set COSIGN_IDENTITY_REGEXP for guneet-xyz/obscuro")
 	}
 
 	if shPath, err := exec.LookPath("sh"); err == nil {
@@ -759,7 +773,7 @@ func TestInstallScriptSyntaxAndRepoReference(t *testing.T) {
 	}
 }
 
-func TestUpgradeGoHasNoJanklabsReleaseURLs(t *testing.T) {
+func TestUpgradeGoHasNoLegacyRepoURLs(t *testing.T) {
 	root := repoRootFromCaller(t)
 	upgradePath := filepath.Join(root, "cmd", "upgrade.go")
 
@@ -770,12 +784,9 @@ func TestUpgradeGoHasNoJanklabsReleaseURLs(t *testing.T) {
 
 	for i, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
-		// Preserve Go module import path github.com/janklabs/obscuro/...
-		if strings.HasPrefix(trimmed, `"github.com/janklabs/obscuro/`) {
-			continue
-		}
-		if strings.Contains(strings.ToLower(line), "janklabs") {
-			t.Errorf("cmd/upgrade.go:%d unexpectedly references janklabs: %s", i+1, trimmed)
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "cranklabs") || strings.Contains(lower, "janklabs") {
+			t.Errorf("cmd/upgrade.go:%d unexpectedly references legacy repo: %s", i+1, trimmed)
 		}
 	}
 }

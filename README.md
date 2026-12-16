@@ -1,10 +1,10 @@
 # Obscuro
 
-[![CI](https://github.com/cranklabs/obscuro/actions/workflows/ci.yml/badge.svg)](https://github.com/cranklabs/obscuro/actions/workflows/ci.yml)
+[![CI](https://github.com/guneet-xyz/obscuro/actions/workflows/ci.yml/badge.svg)](https://github.com/guneet-xyz/obscuro/actions/workflows/ci.yml)
 
 Encrypted secrets in your repository that AI coding agents can use without reading them. Obscuro encrypts values with a password-derived key (Argon2id + AES-256-GCM with `"v2:"` AAD binding) and stores them in `.obscuro/` at the git root. Agents (and people, and CI) can list secret names, validate templates, run commands with secrets in the environment, and inject them into templates, without the decrypted values passing through their context, logs, or commits.
 
-**Docs:** <https://cranklabs.github.io/obscuro/> · **Agent guide:** <https://cranklabs.github.io/obscuro/docs/agents> ([plain Markdown](https://cranklabs.github.io/obscuro/agents.md))
+**Docs:** <https://guneet-xyz.github.io/obscuro/> · **Agent guide:** <https://guneet-xyz.github.io/obscuro/docs/agents> ([plain Markdown](https://guneet-xyz.github.io/obscuro/agents.md))
 
 ## Why agents
 
@@ -16,7 +16,7 @@ Encrypted secrets in your repository that AI coding agents can use without readi
 You keep the master password and set external secrets yourself; agents work with names. Point your agent at the guide, for example from your repository's `AGENTS.md`:
 
 ```md
-Secrets are encrypted with Obscuro in `.obscuro/`. Follow https://cranklabs.github.io/obscuro/agents.md.
+Secrets are encrypted with Obscuro in `.obscuro/`. Follow https://guneet-xyz.github.io/obscuro/agents.md.
 Never run `obscuro get`/`edit`, print secret values, or commit rendered output.
 ```
 
@@ -28,35 +28,35 @@ Obscuro publishes an official [Agent Skill](skills/obscuro/SKILL.md) (`skills/ob
 
 ```bash
 mkdir -p ~/.config/opencode/skills/obscuro
-curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/skills/obscuro/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/skills/obscuro/SKILL.md \
   -o ~/.config/opencode/skills/obscuro/SKILL.md
 ```
 
-You can also place `skills/obscuro/SKILL.md` in a project-local skills directory (such as `.opencode/skills/obscuro/SKILL.md` or `.claude/skills/obscuro/SKILL.md`), or point agents directly at the full plain-Markdown guide at <https://cranklabs.github.io/obscuro/agents.md>.
+You can also place `skills/obscuro/SKILL.md` in a project-local skills directory (such as `.opencode/skills/obscuro/SKILL.md` or `.claude/skills/obscuro/SKILL.md`), or point agents directly at the full plain-Markdown guide at <https://guneet-xyz.github.io/obscuro/agents.md>.
 
 ## Installation
 
 ### One-liner
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh | sh
 ```
 
-This downloads the latest prebuilt binary for your OS/architecture from [GitHub Releases](https://github.com/cranklabs/obscuro/releases), verifies its SHA-256 checksum, verifies its keyless [cosign](https://github.com/sigstore/cosign) signature when `cosign` is on `PATH` (failing closed on signature errors, incomplete artifacts, or download failures), installs it to `~/.local/bin`, and optionally adds it to your `PATH`. No Go toolchain required.
+This downloads the latest prebuilt binary for your OS/architecture from [GitHub Releases](https://github.com/guneet-xyz/obscuro/releases), verifies its SHA-256 checksum, verifies its keyless [cosign](https://github.com/sigstore/cosign) signature when `cosign` is on `PATH` (failing closed on signature errors, incomplete artifacts, or download failures), installs it to `~/.local/bin`, and optionally adds it to your `PATH`. No Go toolchain required.
 
 Supported platforms: Linux (amd64, arm64), macOS (amd64, arm64), Windows (amd64, arm64).
 
 To require keyless Cosign verification (failing closed if `cosign` or release signature artifacts are unavailable):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
+curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh | \
   OBSCURO_REQUIRE_COSIGN=1 sh
 ```
 
 To install a specific version or to a custom directory:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | \
+curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh | \
   OBSCURO_VERSION=v1.16.0 OBSCURO_INSTALL_DIR=/usr/local/bin sh
 ```
 
@@ -64,7 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh |
 
 ### Manual download
 
-Grab the appropriate archive from [Releases](https://github.com/cranklabs/obscuro/releases/latest), verify it against `checksums.txt`, then move it onto your `PATH`:
+Grab the appropriate archive from [Releases](https://github.com/guneet-xyz/obscuro/releases/latest), verify it against `checksums.txt`, then move it onto your `PATH`:
 
 ```bash
 mv obscuro-v1.16.0-linux-amd64 ~/.local/bin/obscuro
@@ -76,9 +76,15 @@ chmod +x ~/.local/bin/obscuro
 Requires [Go 1.27.5+](https://go.dev/dl).
 
 ```bash
-git clone https://github.com/cranklabs/obscuro.git
+go install github.com/guneet-xyz/obscuro@latest
+```
+
+Or build from a local checkout:
+
+```bash
+git clone https://github.com/guneet-xyz/obscuro.git
 cd obscuro
-go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
+go build -ldflags "-X github.com/guneet-xyz/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 mv obscuro ~/.local/bin/  # or anywhere on your PATH
 ```
 
@@ -516,7 +522,7 @@ To verify a downloaded file:
 
 ```bash
 cosign verify-blob \
-  --certificate-identity-regexp '^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
+  --certificate-identity-regexp '^https://github\.com/guneet-xyz/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --signature obscuro-vX.Y.Z-linux-amd64.sig \
   --certificate obscuro-vX.Y.Z-linux-amd64.pem \

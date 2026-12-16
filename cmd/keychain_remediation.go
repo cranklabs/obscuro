@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const docsURL = "https://cranklabs.github.io/obscuro/docs/troubleshooting/"
+const docsURL = "https://guneet-xyz.github.io/obscuro/docs/troubleshooting/"
 
 // Remediation holds a structured keychain-unavailable message.
 type Remediation struct {

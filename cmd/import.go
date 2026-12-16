@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )

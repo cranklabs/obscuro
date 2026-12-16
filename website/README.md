@@ -31,7 +31,7 @@ and deployment source. The `.github/workflows/website.yml` workflow checks and
 builds website changes, then deploys `out/` on `main`. It can also be run manually
 from the Actions tab.
 
-The site is hosted at <https://cranklabs.github.io/obscuro/>. The workflow gets the
+The site is hosted at <https://guneet-xyz.github.io/obscuro/>. The workflow gets the
 base path and site URL from `actions/configure-pages`, so asset paths and search
 requests work under the repository subpath. Next.js links automatically use the
 same base path.
@@ -39,7 +39,7 @@ same base path.
 To reproduce the GitHub Pages build locally:
 
 ```bash
-NEXT_PUBLIC_BASE_PATH=/obscuro SITE_URL=https://cranklabs.github.io/obscuro/ pnpm build
+NEXT_PUBLIC_BASE_PATH=/obscuro SITE_URL=https://guneet-xyz.github.io/obscuro/ pnpm build
 ```
 
 The base path is fixed at build time. Use `pnpm preview` without these environment

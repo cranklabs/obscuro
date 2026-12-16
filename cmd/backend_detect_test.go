@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 // injectProbes swaps the backendProbesFn seam with a stub that returns the

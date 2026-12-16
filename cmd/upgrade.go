@@ -16,13 +16,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/janklabs/obscuro/internal/version"
+	"github.com/guneet-xyz/obscuro/internal/version"
 	"github.com/spf13/cobra"
 	"golang.org/x/mod/semver"
 )
 
 const (
-	repoOwner = "cranklabs"
+	repoOwner = "guneet-xyz"
 	repoName  = "obscuro"
 )
 
@@ -36,7 +36,7 @@ var upgradeSkipChecksum bool
 
 var (
 	upgradeRequireSignature bool
-	cosignCertIdentityRegex           = `^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$`
+	cosignCertIdentityRegex           = `^https://github\.com/guneet-xyz/obscuro/\.github/workflows/release\.yml@refs/heads/main$`
 	cosignOIDCIssuer                  = `https://token.actions.githubusercontent.com`
 	lookPath                          = exec.LookPath // test seam
 	replaceBinary                     = atomicReplace // test seam

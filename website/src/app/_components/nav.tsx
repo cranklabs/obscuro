@@ -31,7 +31,7 @@ export function Nav() {
             Docs
           </Link>
           <a
-            href="https://github.com/cranklabs/obscuro"
+            href="https://github.com/guneet-xyz/obscuro"
             className="text-muted-foreground transition-colors hover:text-foreground"
           >
             GitHub

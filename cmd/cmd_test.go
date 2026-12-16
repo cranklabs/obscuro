@@ -17,10 +17,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/keychain"
-	"github.com/janklabs/obscuro/internal/pwfile"
-	"github.com/janklabs/obscuro/internal/store"
-	"github.com/janklabs/obscuro/internal/version"
+	"github.com/guneet-xyz/obscuro/internal/keychain"
+	"github.com/guneet-xyz/obscuro/internal/pwfile"
+	"github.com/guneet-xyz/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/version"
 	"github.com/zalando/go-keyring"
 )
 
@@ -700,7 +700,7 @@ func TestAuthDoctor_KeychainUnavailable_NoPrompt(t *testing.T) {
 	if !strings.Contains(stdout, "OBSCURO_PASSWORD") {
 		t.Errorf("stdout %q does not contain OBSCURO_PASSWORD alternative", stdout)
 	}
-	if !strings.Contains(stdout, "https://cranklabs.github.io/obscuro/docs/troubleshooting/") {
+	if !strings.Contains(stdout, "https://guneet-xyz.github.io/obscuro/docs/troubleshooting/") {
 		t.Errorf("stdout %q does not contain docs URL", stdout)
 	}
 	if !strings.Contains(stdout, "dbus down") {
@@ -834,7 +834,7 @@ func TestAuthDoctor_KeychainUnavailable_Fedora(t *testing.T) {
 	if !strings.Contains(stdout, "sudo dnf install gnome-keyring") {
 		t.Errorf("stdout %q does not contain Fedora install command", stdout)
 	}
-	if !strings.Contains(stdout, "https://cranklabs.github.io/obscuro/docs/troubleshooting/") {
+	if !strings.Contains(stdout, "https://guneet-xyz.github.io/obscuro/docs/troubleshooting/") {
 		t.Errorf("stdout %q does not contain docs URL", stdout)
 	}
 }

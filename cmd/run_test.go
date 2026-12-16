@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 // The test binary doubles as a portable child command, without requiring a shell.

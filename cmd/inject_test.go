@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 // seedVaultSecrets initializes a vault and encrypts the given plaintext secrets

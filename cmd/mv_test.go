@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 // resetMvFlags clears mv and persistent flag state between execCmd calls
