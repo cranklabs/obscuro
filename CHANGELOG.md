@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.1](https://github.com/guneet-xyz/obscuro/compare/v1.17.0...v1.17.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **upgrade:** migrate repo, Cosign identity, Go module path, and docs to guneet-xyz/obscuro ([#80](https://github.com/guneet-xyz/obscuro/issues/80)) ([64dac18](https://github.com/guneet-xyz/obscuro/commit/64dac18883164a488ad10ee7ce5835e1b3140e3f))
+* **website:** patch semver ReDoS alert, update safe deps, and group React updates ([#77](https://github.com/guneet-xyz/obscuro/issues/77)) ([cbaf392](https://github.com/guneet-xyz/obscuro/commit/cbaf3921cc7fef4fd2b419ed0eafc463e2d1b20b))
+
 ## [1.17.0](https://github.com/cranklabs/obscuro/compare/v1.16.0...v1.17.0) (2026-12-16)
 
 
