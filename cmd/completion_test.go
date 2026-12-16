@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/store"
-	"github.com/janklabs/obscuro/internal/version"
+	"github.com/guneet-xyz/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/version"
 	"github.com/spf13/cobra"
 )
 

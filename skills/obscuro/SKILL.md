@@ -7,7 +7,7 @@ description: Work safely with Obscuro encrypted repository secrets (.obscuro/) w
 
 Use this skill in any Git repository that stores encrypted secrets in `.obscuro/` using the `obscuro` CLI (`v1.16.0+`).
 
-Authoritative guide: <https://cranklabs.github.io/obscuro/agents.md>
+Authoritative guide: <https://guneet-xyz.github.io/obscuro/agents.md>
 
 ## Core Safety Rules
 

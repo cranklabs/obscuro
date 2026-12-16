@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         > **Security reminder:** **NEVER** paste plaintext secrets, vault master passwords, or unredacted sensitive data into a public issue.
-        > If you are reporting a security vulnerability, please use [Private Vulnerability Reporting](https://github.com/cranklabs/obscuro/security/advisories/new) instead (see [`SECURITY.md`](https://github.com/cranklabs/obscuro/blob/main/SECURITY.md)).
+        > If you are reporting a security vulnerability, please use [Private Vulnerability Reporting](https://github.com/guneet-xyz/obscuro/security/advisories/new) instead (see [`SECURITY.md`](https://github.com/guneet-xyz/obscuro/blob/main/SECURITY.md)).
 
   - type: input
     id: version

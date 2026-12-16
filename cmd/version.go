@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/janklabs/obscuro/internal/version"
+	"github.com/guneet-xyz/obscuro/internal/version"
 	"github.com/spf13/cobra"
 )
 

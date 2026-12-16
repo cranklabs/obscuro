@@ -9,16 +9,16 @@ description: Self-upgrade to the latest verified GitHub release
 obscuro upgrade [flags]
 ```
 
-Downloads the latest prebuilt release binary from [`cranklabs/obscuro`](https://github.com/cranklabs/obscuro/releases) on GitHub, verifies its integrity, and atomically replaces your current executable.
+Downloads the latest prebuilt release binary from [`guneet-xyz/obscuro`](https://github.com/guneet-xyz/obscuro/releases) on GitHub, verifies its integrity, and atomically replaces your current executable.
 
 ## Verification Flow
 
-1. **Version check:** Queries GitHub Releases for `cranklabs/obscuro` (`releases/latest`). Exits cleanly if you are already on the latest version.
+1. **Version check:** Queries GitHub Releases for `guneet-xyz/obscuro` (`releases/latest`). Exits cleanly if you are already on the latest version.
 2. **Changelog preview:** Displays release notes between your current version and the latest tag on stderr. Changelog fetches are non-fatal and never block an upgrade.
 3. **Download:** Fetches `obscuro-<tag>-<os>-<arch>[.exe]` (`linux`, `darwin`, `windows` × `amd64`, `arm64`) into a temporary directory.
 4. **SHA-256 checksum verification:** Downloads `checksums.txt` and verifies the downloaded binary's SHA-256 digest before touching the installed executable. Fails if the checksum mismatches or if `checksums.txt` cannot be downloaded (unless `--insecure-skip-checksum` / `OBSCURO_INSECURE_SKIP_CHECKSUM=1` is set).
 5. **Keyless Cosign signature verification (fail-closed):** Downloads `<asset>.sig` and `<asset>.pem` and, when `cosign` is in `PATH`, verifies them with `cosign verify-blob` against:
-   - Certificate identity: `https://github.com/cranklabs/obscuro/.github/workflows/release.yml@refs/heads/main`
+   - Certificate identity: `https://github.com/guneet-xyz/obscuro/.github/workflows/release.yml@refs/heads/main`
    - OIDC issuer: `https://token.actions.githubusercontent.com`
 
    Verification **fails closed** on:

@@ -29,7 +29,7 @@ go test ./...
 To build a local binary with version metadata injected (required for `obscuro version` and update-check behavior):
 
 ```bash
-go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
+go build -ldflags "-X github.com/guneet-xyz/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 ```
 
 ### Documentation Site (`website/`)

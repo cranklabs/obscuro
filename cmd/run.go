@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/store"
 	"github.com/spf13/cobra"
 )
 

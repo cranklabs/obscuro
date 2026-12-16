@@ -5,10 +5,10 @@ import { Footer } from "./_components/footer"
 import { Nav } from "./_components/nav"
 
 const INSTALL_SCRIPT =
-  "curl -fsSL https://raw.githubusercontent.com/cranklabs/obscuro/main/install.sh | sh"
+  "curl -fsSL https://raw.githubusercontent.com/guneet-xyz/obscuro/main/install.sh | sh"
 
 const AGENT_PROMPT =
-  "Read https://cranklabs.github.io/obscuro/agents.md and follow it for secrets in this repo."
+  "Read https://guneet-xyz.github.io/obscuro/agents.md and follow it for secrets in this repo."
 
 const trustItems = [
   "Argon2id + AES-256-GCM (v2 AAD)",
@@ -95,7 +95,7 @@ export default function Home() {
               Agent guide
             </Link>
             <a
-              href="https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md"
+              href="https://github.com/guneet-xyz/obscuro/blob/main/skills/obscuro/SKILL.md"
               className="text-muted-foreground transition-colors hover:text-foreground"
             >
               Agent Skill
@@ -127,17 +127,17 @@ export default function Home() {
               <p className="mt-2 text-xs text-muted-foreground">
                 Or install the reusable Agent Skill from{" "}
                 <a
-                  href="https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md"
+                  href="https://github.com/guneet-xyz/obscuro/blob/main/skills/obscuro/SKILL.md"
                   className="font-mono underline hover:text-terminal"
                 >
                   skills/obscuro/SKILL.md
                 </a>{" "}
                 in{" "}
                 <a
-                  href="https://github.com/cranklabs/obscuro"
+                  href="https://github.com/guneet-xyz/obscuro"
                   className="font-mono underline hover:text-terminal"
                 >
-                  cranklabs/obscuro
+                  guneet-xyz/obscuro
                 </a>
                 .
               </p>
@@ -205,7 +205,7 @@ export default function Home() {
             </a>
             , or load{" "}
             <a
-              href="https://github.com/cranklabs/obscuro/blob/main/skills/obscuro/SKILL.md"
+              href="https://github.com/guneet-xyz/obscuro/blob/main/skills/obscuro/SKILL.md"
               className="font-mono underline hover:text-terminal"
             >
               skills/obscuro/SKILL.md

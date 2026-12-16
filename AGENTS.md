@@ -2,7 +2,7 @@
 
 ## What this is
 
-Go 1.27.5 CLI (`cobra`) that encrypts secrets (Argon2id + AES-256-GCM) into `.obscuro/` at the **git repo root**. Positioned around use by AI coding agents: names are listable without a password, and `obscuro run` / `obscuro inject` hand values to processes or deploy tools without printing them (agent guide: `website/content/docs/agents.mdx`, served at `/docs/agents` and `/agents.md`). `inject` also works as a Helm post-renderer replacing `__KEY__` placeholders via stdin/stdout. Self-upgrades from `cranklabs/obscuro` GitHub Releases. Bundled Next.js docs site lives in `website/`.
+Go 1.27.5 CLI (`cobra`) that encrypts secrets (Argon2id + AES-256-GCM) into `.obscuro/` at the **git repo root**. Positioned around use by AI coding agents: names are listable without a password, and `obscuro run` / `obscuro inject` hand values to processes or deploy tools without printing them (agent guide: `website/content/docs/agents.mdx`, served at `/docs/agents` and `/agents.md`). `inject` also works as a Helm post-renderer replacing `__KEY__` placeholders via stdin/stdout. Self-upgrades from `guneet-xyz/obscuro` GitHub Releases. Bundled Next.js docs site lives in `website/`.
 
 ## Structure
 
@@ -15,10 +15,10 @@ internal/crypto/     → Argon2id KDF + AES-256-GCM (see internal/crypto/AGENTS.
 internal/store/      → .obscuro/ I/O, namespace storage + git-repo-root detection (see internal/store/AGENTS.md)
 internal/keychain/   → thin wrapper around zalando/go-keyring; key=salt, service="obscuro"
 internal/pwfile/     → atomic 0600 XDG/AppData managed password-file store keyed by sha256(salt)[:16]; rejects relative config dirs
-internal/version/    → 1 var, set at link time via -ldflags (default "dev")
+internal/version/    → 1 var, set at link time via -ldflags (default "dev", with ReadBuildInfo fallback for go install)
 .github/workflows/   → ci.yml (fmt/build/vet/test/actionlint) · release.yml (release-please + cross-compile + cosign) · website.yml
 release-please-config.json, .release-please-manifest.json → release-please config; manifest holds the current version
-install.sh           → curl|sh installer; downloads release asset from cranklabs/obscuro, verifies sha256, installs to ~/.local/bin
+install.sh           → curl|sh installer; downloads release asset from guneet-xyz/obscuro, verifies sha256, installs to ~/.local/bin
 website/             → Next.js 16 + fumadocs docs site (its own AGENTS.md applies inside)
 ```
 
@@ -39,7 +39,7 @@ website/             → Next.js 16 + fumadocs docs site (its own AGENTS.md appl
 ## Build
 
 ```bash
-go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
+go build -ldflags "-X github.com/guneet-xyz/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 ```
 
 The `-ldflags` injection is **required** — without it `obscuro version` prints `dev` AND `PersistentPreRunE` skips the update check (treats `version=="dev"` as a dev build).
@@ -63,7 +63,7 @@ Website is built by a separate workflow. release-please ignores commits that onl
 
 ## Release
 
-[release-please](https://github.com/googleapis/release-please) (`release.yml`, on every push to `main`) keeps one release PR open from Conventional Commits (`feat:` minor, `fix:`/`perf:` patch, `!`/`BREAKING CHANGE` major; `docs:`, `ci:`, `chore:`, `test:`, `refactor:` don't release). Merging a PR to `main` never releases by itself; **merging the release PR** does: it commits `CHANGELOG.md` and `.release-please-manifest.json`, creates the `vX.Y.Z` tag and a **draft** GitHub Release. The workflow then runs the full `ci.yml` (`workflow_call`) on that exact commit, cross-compiles 6 targets (linux/darwin/windows × amd64/arm64, `CGO_ENABLED=0`, `-trimpath`, version via `-ldflags`) from it, writes `checksums.txt`, cosign-signs every file (keyless, identity `release.yml@refs/heads/main`), uploads them, and only then publishes the release and marks it latest. `install.sh` and `cmd/upgrade.go` resolve `releases/latest` from `cranklabs/obscuro` and depend on the asset naming `obscuro-${VERSION}-${GOOS}-${GOARCH}[.exe]`. Don't edit `CHANGELOG.md` or the manifest by hand, and don't push tags. No manual trigger exists: recover a failed release with "Re-run failed jobs". Full process: README "Releases".
+[release-please](https://github.com/googleapis/release-please) (`release.yml`, on every push to `main`) keeps one release PR open from Conventional Commits (`feat:` minor, `fix:`/`perf:` patch, `!`/`BREAKING CHANGE` major; `docs:`, `ci:`, `chore:`, `test:`, `refactor:` don't release). Merging a PR to `main` never releases by itself; **merging the release PR** does: it commits `CHANGELOG.md` and `.release-please-manifest.json`, creates the `vX.Y.Z` tag and a **draft** GitHub Release. The workflow then runs the full `ci.yml` (`workflow_call`) on that exact commit, cross-compiles 6 targets (linux/darwin/windows × amd64/arm64, `CGO_ENABLED=0`, `-trimpath`, version via `-ldflags`) from it, writes `checksums.txt`, cosign-signs every file (keyless, identity `release.yml@refs/heads/main`), uploads them, and only then publishes the release and marks it latest. `install.sh` and `cmd/upgrade.go` resolve `releases/latest` from `guneet-xyz/obscuro` and depend on the asset naming `obscuro-${VERSION}-${GOOS}-${GOARCH}[.exe]`. Don't edit `CHANGELOG.md` or the manifest by hand, and don't push tags. No manual trigger exists: recover a failed release with "Re-run failed jobs". Full process: README "Releases".
 
 ## Code map (top symbols)
 
@@ -105,7 +105,7 @@ Website is built by a separate workflow. release-please ignores commits that onl
 ```bash
 gofmt -w .                         # required pre-commit
 go test ./...                      # full test suite
-go build -ldflags "-X github.com/janklabs/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
+go build -ldflags "-X github.com/guneet-xyz/obscuro/internal/version.Version=$(git describe --tags --always)" -o obscuro .
 OBSCURO_NO_UPDATE_CHECK=1 ./obscuro …   # silence the background self-update probe
 pnpm --dir website dev             # docs site (Next.js 16 — see website/AGENTS.md)
 ```
@@ -115,4 +115,4 @@ pnpm --dir website dev             # docs site (Next.js 16 — see website/AGENT
 - `cmd/root.go` validates `--namespace` (skipped on `completion` / `help`) and fires a goroutine in `PersistentPreRunE` to check GitHub for a newer tag when `shouldCheckForUpdate(cmd)` is true (automatically skipped on `OBSCURO_NO_UPDATE_CHECK=1`, truthy `CI`, non-TTY stderr, `dev` builds, completion commands, and `upgrade`/`version`/`help`/`run`/`inject`/`get`/`list`); result is consumed in `PersistentPostRun` with a 2 s timeout.
 - `inject` scans stdin for `__([A-Z][A-Z0-9_]*)__` placeholders, supports passwordless `--check` validation, skips authentication when zero placeholders exist, decrypts only referenced keys up-front, and performs single-pass substitution. Supports `--strict` / `OBSCURO_INJECT_STRICT=1`.
 - Strict v2 enforcement is controlled via `config.json` `min_ciphertext_version: 2` (`obscuro migrate --enforce-v2`) or `OBSCURO_STRICT_V2=1`; `obscuro migrate` remains exempt via `authenticateAllowLegacy()`.
-- Module path is `github.com/janklabs/obscuro` — keep `-ldflags -X` target in sync if it ever moves.
+- Module path is `github.com/guneet-xyz/obscuro` — keep `-ldflags -X` target in sync if it ever moves.

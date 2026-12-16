@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/keychain"
-	"github.com/janklabs/obscuro/internal/pwfile"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/keychain"
+	"github.com/guneet-xyz/obscuro/internal/pwfile"
+	"github.com/guneet-xyz/obscuro/internal/store"
 	keyring "github.com/zalando/go-keyring"
 )
 

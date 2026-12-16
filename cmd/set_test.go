@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 // resetAllSetFlags clears all set-command flag variables and their pflag

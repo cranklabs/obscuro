@@ -1,12 +1,12 @@
 #!/bin/sh
 set -eu
 
-REPO="cranklabs/obscuro"
+REPO="guneet-xyz/obscuro"
 INSTALL_DIR="${OBSCURO_INSTALL_DIR:-$HOME/.local/bin}"
 BINARY="obscuro"
 VERSION="${OBSCURO_VERSION:-latest}"
 REQUIRE_COSIGN="${OBSCURO_REQUIRE_COSIGN:-0}"
-COSIGN_IDENTITY_REGEXP='^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$'
+COSIGN_IDENTITY_REGEXP='^https://github\.com/guneet-xyz/obscuro/\.github/workflows/release\.yml@refs/heads/main$'
 COSIGN_OIDC_ISSUER='https://token.actions.githubusercontent.com'
 
 info() { printf "\033[1;34m==>\033[0m %s\n" "$1"; }

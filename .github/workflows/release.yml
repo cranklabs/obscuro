@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          LDFLAGS="-s -w -X github.com/janklabs/obscuro/internal/version.Version=${VERSION}"
+          LDFLAGS="-s -w -X github.com/guneet-xyz/obscuro/internal/version.Version=${VERSION}"
 
           targets=(
             "linux/amd64"
@@ -162,7 +162,7 @@ jobs:
           set -euo pipefail
           # Keyless signing using GitHub's OIDC token. Verify with:
           #   cosign verify-blob \
-          #     --certificate-identity-regexp '^https://github\.com/cranklabs/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
+          #     --certificate-identity-regexp '^https://github\.com/guneet-xyz/obscuro/\.github/workflows/release\.yml@refs/heads/main$' \
           #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
           #     --signature obscuro-vX.Y.Z-linux-amd64.sig \
           #     --certificate obscuro-vX.Y.Z-linux-amd64.pem \

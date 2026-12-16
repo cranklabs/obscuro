@@ -17,7 +17,7 @@ We recommend keeping Obscuro up to date via `obscuro upgrade` (or `obscuro upgra
 
 Report vulnerabilities privately using GitHub Private Vulnerability Reporting:
 
-- **Preferred channel:** <https://github.com/cranklabs/obscuro/security/advisories/new>
+- **Preferred channel:** <https://github.com/guneet-xyz/obscuro/security/advisories/new>
 
 When submitting a report, please include as much of the following as you can safely share:
 

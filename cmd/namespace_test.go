@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 func TestNamespaceSecretCommands(t *testing.T) {

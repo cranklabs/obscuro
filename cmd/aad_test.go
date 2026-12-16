@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 )
 
 // encryptLegacyV1ForTest produces a pre-AAD legacy v1 ciphertext:

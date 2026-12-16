@@ -3,8 +3,8 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/janklabs/obscuro/internal/crypto"
-	"github.com/janklabs/obscuro/internal/store"
+	"github.com/guneet-xyz/obscuro/internal/crypto"
+	"github.com/guneet-xyz/obscuro/internal/store"
 	"github.com/spf13/cobra"
 )
 
