@@ -79,23 +79,27 @@ func rekeyRunE(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("not initialized — run 'obscuro init' first")
 	}
 
-	cfg, err := store.LoadConfig()
+	preCfg, err := store.LoadConfig()
 	if err != nil {
 		return err
 	}
 
-	if _, err := crypto.ClassifyCiphertext(cfg.VerificationToken); err != nil {
+	tokenFormat, err := crypto.ClassifyCiphertext(preCfg.VerificationToken)
+	if err != nil {
 		return fmt.Errorf("verification token in config.json: %w", err)
 	}
+	if effectiveMinCiphertextVersion(preCfg) >= minCiphertextVerV2 && tokenFormat == crypto.FormatLegacyV1 {
+		return fmt.Errorf("verification token in config.json: %w", crypto.ErrLegacyCiphertextRejected)
+	}
 
-	oldSalt := cfg.Salt
-	oldBackend := cfg.PasswordBackend
-
-	oldKey, err := authenticate()
+	oldKey, cfg, err := authenticateWithConfig()
 	if err != nil {
 		return err
 	}
 	defer clear(oldKey)
+
+	oldSalt := cfg.Salt
+	oldBackend := cfg.PasswordBackend
 
 	newPassword, err := resolveRekeyNewPassword(cmd)
 	if err != nil {
@@ -149,7 +153,7 @@ func rekeyRunE(cmd *cobra.Command, args []string) error {
 			if _, err := crypto.ClassifyCiphertext(enc); err != nil {
 				return fmt.Errorf("namespace %q secret %q: %w", ns, name, err)
 			}
-			plaintext, err := crypto.DecryptSecret(oldKey, enc, ns, name)
+			plaintext, err := decryptSecretForVault(cfg, oldKey, enc, ns, name)
 			if err != nil {
 				return fmt.Errorf("decrypting secret %q in namespace %q: %w", name, ns, err)
 			}

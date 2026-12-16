@@ -53,7 +53,7 @@ write failure never loses the secret.`,
 			return fmt.Errorf("source and destination are identical (secret '%s' in namespace '%s')", srcKey, srcNS)
 		}
 
-		key, err := authenticate()
+		key, cfg, err := authenticateWithConfig()
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ write failure never loses the secret.`,
 			return fmt.Errorf("secret '%s' already exists in namespace '%s' — pass --force to overwrite", dstKey, dstNS)
 		}
 
-		plaintext, err := crypto.DecryptSecret(key, srcEnc, srcNS, srcKey)
+		plaintext, err := decryptSecretForVault(cfg, key, srcEnc, srcNS, srcKey)
 		if err != nil {
 			return fmt.Errorf("decrypting secret '%s' in namespace '%s': %w", srcKey, srcNS, err)
 		}

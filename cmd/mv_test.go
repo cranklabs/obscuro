@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -416,4 +417,143 @@ func TestMvErrorsAndValidation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(".obscuro", "namespaces", "never-created.json")); !os.IsNotExist(err) {
 		t.Fatalf("failed mv created destination namespace file: %v", err)
 	}
+}
+
+func TestMvStrictV2Policy(t *testing.T) {
+	t.Run("rejects_legacy_v1_secret_and_accepts_v2", func(t *testing.T) {
+		for _, trigger := range strictV2Triggers() {
+			t.Run(trigger.name, func(t *testing.T) {
+				setup(t)
+				t.Cleanup(resetMvFlags)
+				initVault(t)
+
+				key := deriveTestKey(t)
+				v2Default, err := crypto.EncryptSecret(key, []byte("v2-secret-val"), store.DefaultNamespace, "V2_KEY")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.SaveNamespaceSecrets(store.DefaultNamespace, map[string]string{
+					"V1_KEY": encryptLegacyV1ForTest(t, key, []byte("legacy-v1-val")),
+					"V2_KEY": v2Default,
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				v2Prod, err := crypto.EncryptSecret(key, []byte("prod-existing-val"), "production", "PROD_EXISTING")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.SaveNamespaceSecrets("production", map[string]string{
+					"PROD_EXISTING": v2Prod,
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				trigger.apply(t)
+
+				configPath := filepath.Join(".obscuro", "config.json")
+				defaultPath := filepath.Join(".obscuro", "secrets.json")
+				prodPath := filepath.Join(".obscuro", "namespaces", "production.json")
+				origConfig := readFileBytes(t, configPath)
+				origDefault := readFileBytes(t, defaultPath)
+				origProd := readFileBytes(t, prodPath)
+
+				// Same-namespace mv of legacy v1 secret must be rejected with zero disk writes.
+				stdout, _, err := execMv(t, "mv", "V1_KEY", "V1_RENAMED", "--password", testPassword)
+				assertLegacyV1Rejected(t, "mv same-ns legacy v1", err)
+				if stdout != "" {
+					t.Fatalf("expected empty stdout on rejected mv, got %q", stdout)
+				}
+				if !bytes.Equal(readFileBytes(t, defaultPath), origDefault) {
+					t.Fatal("default secrets.json was modified after rejected same-ns mv")
+				}
+
+				// Cross-namespace mv of legacy v1 secret (new key and --force overwrite) must be rejected cleanly.
+				stdout, _, err = execMv(t, "mv", "V1_KEY", "PROD_NEW", "--to-namespace", "production", "--password", testPassword)
+				assertLegacyV1Rejected(t, "mv cross-ns legacy v1", err)
+				if stdout != "" {
+					t.Fatalf("expected empty stdout on rejected cross-ns mv, got %q", stdout)
+				}
+
+				stdout, _, err = execMv(t, "mv", "V1_KEY", "PROD_EXISTING", "--to-namespace", "production", "--force", "--password", testPassword)
+				assertLegacyV1Rejected(t, "mv cross-ns legacy v1 --force", err)
+				if stdout != "" {
+					t.Fatalf("expected empty stdout on rejected cross-ns mv --force, got %q", stdout)
+				}
+
+				// Cross-namespace mv into a brand-new namespace must not create the namespace file.
+				_, _, err = execMv(t, "mv", "V1_KEY", "NEW_KEY", "--to-namespace", "never-created", "--password", testPassword)
+				assertLegacyV1Rejected(t, "mv cross-ns legacy v1 new namespace", err)
+				if _, statErr := os.Stat(filepath.Join(".obscuro", "namespaces", "never-created.json")); !os.IsNotExist(statErr) {
+					t.Fatalf("rejected mv created destination namespace file: %v", statErr)
+				}
+
+				for _, check := range []struct {
+					path string
+					want []byte
+				}{
+					{configPath, origConfig},
+					{defaultPath, origDefault},
+					{prodPath, origProd},
+				} {
+					if !bytes.Equal(readFileBytes(t, check.path), check.want) {
+						t.Fatalf("%s was modified despite strict v2 rejection", check.path)
+					}
+				}
+
+				// Moving v2 secrets still succeeds under strict v2 (same-ns and cross-ns).
+				if _, _, err := execMv(t, "mv", "V2_KEY", "V2_RENAMED", "--password", testPassword); err != nil {
+					t.Fatalf("mv same-ns v2 failed under strict v2: %v", err)
+				}
+				got, _, err := execMv(t, "get", "V2_RENAMED", "--password", testPassword)
+				if err != nil || got != "v2-secret-val" {
+					t.Fatalf("get V2_RENAMED = %q, %v; want v2-secret-val", got, err)
+				}
+				if _, _, err := execMv(t, "mv", "V2_RENAMED", "PROD_MOVED", "--to-namespace", "production", "--password", testPassword); err != nil {
+					t.Fatalf("mv cross-ns v2 failed under strict v2: %v", err)
+				}
+				got, _, err = execMv(t, "get", "-n", "production", "PROD_MOVED", "--password", testPassword)
+				if err != nil || got != "v2-secret-val" {
+					t.Fatalf("get production PROD_MOVED = %q, %v; want v2-secret-val", got, err)
+				}
+			})
+		}
+	})
+
+	t.Run("rejects_legacy_v1_verification_token", func(t *testing.T) {
+		for _, trigger := range strictV2Triggers() {
+			t.Run(trigger.name, func(t *testing.T) {
+				setup(t)
+				t.Cleanup(resetMvFlags)
+
+				key, _ := seedLegacyVault(t, "")
+				v2Secret, err := crypto.EncryptSecret(key, []byte("v2-val"), store.DefaultNamespace, "V2_KEY")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.SaveNamespaceSecrets(store.DefaultNamespace, map[string]string{
+					"V2_KEY": v2Secret,
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				trigger.apply(t)
+
+				configPath := filepath.Join(".obscuro", "config.json")
+				defaultPath := filepath.Join(".obscuro", "secrets.json")
+				origConfig := readFileBytes(t, configPath)
+				origDefault := readFileBytes(t, defaultPath)
+
+				_, _, err = execMv(t, "mv", "V2_KEY", "V2_MOVED", "--password", testPassword)
+				assertLegacyV1Rejected(t, "mv legacy v1 verification_token", err)
+
+				if !bytes.Equal(readFileBytes(t, configPath), origConfig) {
+					t.Fatal("config.json modified despite strict v2 rejection")
+				}
+				if !bytes.Equal(readFileBytes(t, defaultPath), origDefault) {
+					t.Fatal("secrets.json modified despite strict v2 rejection")
+				}
+			})
+		}
+	})
 }
