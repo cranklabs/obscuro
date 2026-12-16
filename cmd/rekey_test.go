@@ -1053,3 +1053,305 @@ func TestRekeyAllOrNothingAbort(t *testing.T) {
 		}
 	})
 }
+
+func TestRekeyStrictV2Policy(t *testing.T) {
+	t.Run("rejects_legacy_v1_secret_leaves_vault_and_pwfile_untouched", func(t *testing.T) {
+		for _, trigger := range strictV2Triggers() {
+			t.Run(trigger.name, func(t *testing.T) {
+				setupRekeyTest(t)
+				xdgDir := setIsolatedXDG(t)
+				initVault(t)
+
+				if _, _, err := execRekey(t, "set", "GOOD_DEFAULT", "--password", testPassword, "--value", "keep-default"); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := execRekey(t, "set", "-n", "staging", "GOOD_STAGING", "--password", testPassword, "--value", "keep-staging"); err != nil {
+					t.Fatal(err)
+				}
+
+				cfg, err := store.LoadConfig()
+				if err != nil {
+					t.Fatal(err)
+				}
+				salt, err := cfg.DecodeSalt()
+				if err != nil {
+					t.Fatal(err)
+				}
+				oldKey := crypto.DeriveKey(testPassword, salt)
+
+				// Inject a legacy v1 secret into staging while verification_token remains v2.
+				stagingMap, err := store.LoadNamespaceSecrets("staging")
+				if err != nil {
+					t.Fatal(err)
+				}
+				stagingMap["LEGACY_V1"] = encryptLegacyV1ForTest(t, oldKey, []byte("replayed-v1-secret"))
+				if err := store.SaveNamespaceSecrets("staging", stagingMap); err != nil {
+					t.Fatal(err)
+				}
+
+				cfg.PasswordBackend = string(BackendFile)
+				if err := store.SaveConfig(cfg); err != nil {
+					t.Fatal(err)
+				}
+				if err := pwfile.Write(cfg.Salt, testPassword); err != nil {
+					t.Fatal(err)
+				}
+				oldPwPath, err := pwfile.Path(cfg.Salt)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				trigger.apply(t)
+
+				files := []string{
+					filepath.Join(".obscuro", "config.json"),
+					filepath.Join(".obscuro", "secrets.json"),
+					filepath.Join(".obscuro", "namespaces", "staging.json"),
+					oldPwPath,
+				}
+				snapshots := make(map[string][]byte, len(files))
+				for _, f := range files {
+					snapshots[f] = readFileBytes(t, f)
+				}
+
+				stdout, _, err := execRekey(t, "rekey", "--password", testPassword, "--new-password", testNewPassword)
+				assertLegacyV1Rejected(t, "rekey with legacy v1 secret in staging", err)
+				if stdout != "" {
+					t.Fatalf("expected empty stdout on strict v2 abort, got %q", stdout)
+				}
+
+				for _, f := range files {
+					if !bytes.Equal(readFileBytes(t, f), snapshots[f]) {
+						t.Fatalf("all-or-nothing violated: %s was modified despite strict v2 rejection", f)
+					}
+				}
+				entries, err := os.ReadDir(filepath.Join(xdgDir, "obscuro", "vaults"))
+				if err != nil {
+					t.Fatalf("ReadDir vaults: %v", err)
+				}
+				if len(entries) != 1 {
+					t.Fatalf("expected exactly 1 .pw file after strict v2 abort, found %d", len(entries))
+				}
+			})
+		}
+	})
+
+	t.Run("rejects_legacy_v1_secret_leaves_keychain_untouched", func(t *testing.T) {
+		for _, trigger := range strictV2Triggers() {
+			t.Run(trigger.name, func(t *testing.T) {
+				setupRekeyTest(t)
+				useMockKeyring(t)
+				initVault(t)
+
+				cfg, err := store.LoadConfig()
+				if err != nil {
+					t.Fatal(err)
+				}
+				salt, err := cfg.DecodeSalt()
+				if err != nil {
+					t.Fatal(err)
+				}
+				oldKey := crypto.DeriveKey(testPassword, salt)
+
+				if err := store.SaveNamespaceSecrets(store.DefaultNamespace, map[string]string{
+					"LEGACY_V1": encryptLegacyV1ForTest(t, oldKey, []byte("legacy-default-secret")),
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				cfg.PasswordBackend = string(BackendKeychain)
+				if err := store.SaveConfig(cfg); err != nil {
+					t.Fatal(err)
+				}
+				if err := keychain.Store(cfg.Salt, testPassword); err != nil {
+					t.Fatal(err)
+				}
+
+				trigger.apply(t)
+
+				configPath := filepath.Join(".obscuro", "config.json")
+				secretsPath := filepath.Join(".obscuro", "secrets.json")
+				origConfig := readFileBytes(t, configPath)
+				origSecrets := readFileBytes(t, secretsPath)
+
+				_, _, err = execRekey(t, "rekey", "--password", testPassword, "--new-password", testNewPassword)
+				assertLegacyV1Rejected(t, "rekey with legacy v1 secret in default", err)
+
+				if !bytes.Equal(readFileBytes(t, configPath), origConfig) {
+					t.Fatal("config.json modified despite strict v2 rejection")
+				}
+				if !bytes.Equal(readFileBytes(t, secretsPath), origSecrets) {
+					t.Fatal("secrets.json modified despite strict v2 rejection")
+				}
+				gotPw, err := keychain.Get(cfg.Salt)
+				if err != nil || gotPw != testPassword {
+					t.Fatalf("keychain entry altered after strict v2 abort: err=%v match=%v", err, gotPw == testPassword)
+				}
+			})
+		}
+	})
+
+	t.Run("rejects_legacy_v1_verification_token_leaves_vault_and_pwfile_untouched", func(t *testing.T) {
+		for _, trigger := range strictV2Triggers() {
+			t.Run(trigger.name, func(t *testing.T) {
+				setupRekeyTest(t)
+				xdgDir := setIsolatedXDG(t)
+
+				oldKey, oldCfg := seedLegacyVault(t, string(BackendFile))
+				v2Secret, err := crypto.EncryptSecret(oldKey, []byte("v2-val"), store.DefaultNamespace, "V2_ONLY")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.SaveNamespaceSecrets(store.DefaultNamespace, map[string]string{
+					"V2_ONLY": v2Secret,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := pwfile.Write(oldCfg.Salt, testPassword); err != nil {
+					t.Fatal(err)
+				}
+				oldPwPath, err := pwfile.Path(oldCfg.Salt)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				trigger.apply(t)
+
+				files := []string{
+					filepath.Join(".obscuro", "config.json"),
+					filepath.Join(".obscuro", "secrets.json"),
+					oldPwPath,
+				}
+				snapshots := make(map[string][]byte, len(files))
+				for _, f := range files {
+					snapshots[f] = readFileBytes(t, f)
+				}
+
+				stdout, _, err := execRekey(t, "rekey", "--password", testPassword, "--new-password", testNewPassword)
+				assertLegacyV1Rejected(t, "rekey with legacy v1 verification_token", err)
+				if stdout != "" {
+					t.Fatalf("expected empty stdout on strict v2 abort, got %q", stdout)
+				}
+
+				for _, f := range files {
+					if !bytes.Equal(readFileBytes(t, f), snapshots[f]) {
+						t.Fatalf("all-or-nothing violated: %s was modified despite legacy verification_token rejection", f)
+					}
+				}
+				entries, err := os.ReadDir(filepath.Join(xdgDir, "obscuro", "vaults"))
+				if err != nil {
+					t.Fatalf("ReadDir vaults: %v", err)
+				}
+				if len(entries) != 1 {
+					t.Fatalf("expected exactly 1 .pw file after abort, found %d", len(entries))
+				}
+			})
+		}
+	})
+
+	t.Run("succeeds_on_all_v2_vault_under_strict_v2_and_preserves_policy", func(t *testing.T) {
+		for _, trigger := range strictV2Triggers() {
+			t.Run(trigger.name, func(t *testing.T) {
+				setupRekeyTest(t)
+				initVault(t)
+
+				if _, _, err := execRekey(t, "set", "API_KEY", "--password", testPassword, "--value", "v2-api-secret"); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := execRekey(t, "set", "-n", "production", "DB_PASS", "--password", testPassword, "--value", "v2-prod-secret"); err != nil {
+					t.Fatal(err)
+				}
+
+				trigger.apply(t)
+
+				origCfg, err := store.LoadConfig()
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				stdout, stderr, err := execRekey(t, "rekey", "--password", testPassword, "--new-password", testNewPassword)
+				if err != nil {
+					t.Fatalf("rekey on all-v2 vault failed under strict v2: %v\nstderr: %s", err, stderr)
+				}
+				if stdout != "" {
+					t.Fatalf("expected empty stdout, got %q", stdout)
+				}
+
+				newCfg, err := store.LoadConfig()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if newCfg.Salt == origCfg.Salt {
+					t.Fatal("expected salt to rotate")
+				}
+				if newCfg.MinCiphertextVersion != origCfg.MinCiphertextVersion {
+					t.Fatalf("MinCiphertextVersion = %d, want %d", newCfg.MinCiphertextVersion, origCfg.MinCiphertextVersion)
+				}
+				if !strings.HasPrefix(newCfg.VerificationToken, crypto.CiphertextVersionPrefix) {
+					t.Fatalf("expected v2 verification_token, got %q", newCfg.VerificationToken)
+				}
+
+				out, _, err := execRekey(t, "get", "API_KEY", "--password", testNewPassword)
+				if err != nil || out != "v2-api-secret" {
+					t.Fatalf("get API_KEY after strict v2 rekey: out=%q err=%v", out, err)
+				}
+				out, _, err = execRekey(t, "get", "-n", "production", "DB_PASS", "--password", testNewPassword)
+				if err != nil || out != "v2-prod-secret" {
+					t.Fatalf("get production DB_PASS after strict v2 rekey: out=%q err=%v", out, err)
+				}
+			})
+		}
+	})
+
+	t.Run("non_strict_upgrades_legacy_v1_vault_to_v2", func(t *testing.T) {
+		setupRekeyTest(t)
+		t.Setenv("OBSCURO_STRICT_V2", "0")
+
+		oldKey, _ := seedLegacyVault(t, "none")
+		if err := store.SaveNamespaceSecrets(store.DefaultNamespace, map[string]string{
+			"LEGACY_DEFAULT": encryptLegacyV1ForTest(t, oldKey, []byte("legacy-default-val")),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveNamespaceSecrets("production", map[string]string{
+			"LEGACY_PROD": encryptLegacyV1ForTest(t, oldKey, []byte("legacy-prod-val")),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, stderr, err := execRekey(t, "rekey", "--password", testPassword, "--new-password", testNewPassword)
+		if err != nil {
+			t.Fatalf("non-strict rekey on legacy v1 vault failed: %v\nstderr: %s", err, stderr)
+		}
+
+		newCfg, err := store.LoadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(newCfg.VerificationToken, crypto.CiphertextVersionPrefix) {
+			t.Fatalf("expected upgraded v2 verification_token, got %q", newCfg.VerificationToken)
+		}
+
+		for ns, key := range map[string]string{
+			store.DefaultNamespace: "LEGACY_DEFAULT",
+			"production":           "LEGACY_PROD",
+		} {
+			secrets, err := store.LoadNamespaceSecrets(ns)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(secrets[key], crypto.CiphertextVersionPrefix) {
+				t.Fatalf("expected %s/%s upgraded to v2, got %q", ns, key, secrets[key])
+			}
+		}
+
+		out, _, err := execRekey(t, "get", "LEGACY_DEFAULT", "--password", testNewPassword)
+		if err != nil || out != "legacy-default-val" {
+			t.Fatalf("get LEGACY_DEFAULT: out=%q err=%v", out, err)
+		}
+		out, _, err = execRekey(t, "get", "-n", "production", "LEGACY_PROD", "--password", testNewPassword)
+		if err != nil || out != "legacy-prod-val" {
+			t.Fatalf("get production LEGACY_PROD: out=%q err=%v", out, err)
+		}
+	})
+}
